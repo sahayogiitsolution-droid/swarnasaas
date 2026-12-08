@@ -189,3 +189,12 @@ CREATE TABLE IF NOT EXISTS erp_configs (
   ledger_kitty TEXT NOT NULL,
   ledger_girvi TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS auth_accounts (
+  role_key TEXT PRIMARY KEY,
+  email TEXT,
+  password_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+

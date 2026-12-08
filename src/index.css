@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+html,
+body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
 @media print {
   @page {
     margin: 8mm;

@@ -10,6 +10,7 @@ import {
 } from '../initialData';
 import { Language } from '../i18n';
 import { computeSyncDelta, SyncSnapshot } from '../utils/d1SyncDiff';
+import { logoutServerSession } from '../utils/authClient';
 
 interface CustomerBagItem {
   product: Product;
@@ -19,11 +20,28 @@ interface CustomerBagItem {
 interface StoreContextType {
   mode: 'super_admin' | 'customer_front' | 'shop_erp';
   setMode: (mode: 'super_admin' | 'customer_front' | 'shop_erp') => void;
+  authenticatedShopId: string | null;
+  isSuperAdminAuthenticated: boolean;
+  superAdminToken: string | null;
+  showAdminLoginModal: boolean;
+  loginInitialTab: 'staff' | 'super_admin';
+  openAdminLogin: (tab?: 'staff' | 'super_admin') => void;
+  closeAdminLogin: () => void;
+  authenticateShopStaff: (tenantId: string) => void;
+  authenticateSuperAdmin: (token?: string) => void;
+  logoutAuth: () => void;
   activeTenantId: string;
   setActiveTenantId: (id: string) => void;
+  lockedTenantId: string | null;
+  urlShopParam: string | null;
+  isResolvingShopLink: boolean;
+  getTenantShareUrl: (tenantId: string) => string;
   activeTenant: Tenant;
   tenants: Tenant[];
   setTenants: React.Dispatch<React.SetStateAction<Tenant[]>>;
+  updateTenant: (tenant: Tenant) => void;
+  toggleTenantStatus: (tenantId: string) => void;
+  deleteTenant: (tenantId: string) => void;
   
   lang: Language;
   setLang: (lang: Language) => void;
@@ -78,14 +96,47 @@ interface StoreContextType {
   resetDemoData: () => void;
 }
 
+const slugifyShopName = (name: string): string =>
+  name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+const extractShopParamFromUrl = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const queryShop = params.get('shop') || params.get('tenant');
+  if (queryShop && queryShop.trim()) return queryShop.trim();
+
+  const pathMatch = window.location.pathname.match(/^\/shop\/([^/]+)\/?$/i);
+  if (pathMatch && pathMatch[1]) return decodeURIComponent(pathMatch[1]).trim();
+  return null;
+};
+
+const findTenantByParam = (list: Tenant[], param: string): Tenant | undefined => {
+  const normalized = param.trim().toLowerCase();
+  return list.find(
+    (t) =>
+      t.id.toLowerCase() === normalized ||
+      slugifyShopName(t.name) === normalized
+  );
+};
+
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [mode, setMode] = useState<'super_admin' | 'customer_front' | 'shop_erp'>(() => {
-    return (localStorage.getItem('swarna_mode') as any) || 'customer_front';
-  });
+  const [urlShopParam] = useState<string | null>(() => extractShopParamFromUrl());
+  const [d1HydrationDone, setD1HydrationDone] = useState<boolean>(false);
 
-  const [activeTenantId, setActiveTenantId] = useState<string>(() => {
+  const [mode, setModeState] = useState<'super_admin' | 'customer_front' | 'shop_erp'>('customer_front');
+  const [authenticatedShopId, setAuthenticatedShopId] = useState<string | null>(null);
+  const [isSuperAdminAuthenticated, setIsSuperAdminAuthenticated] = useState<boolean>(false);
+  const [superAdminToken, setSuperAdminToken] = useState<string | null>(null);
+  const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
+  const [loginInitialTab, setLoginInitialTab] = useState<'staff' | 'super_admin'>('staff');
+
+  const [activeTenantId, setActiveTenantIdState] = useState<string>(() => {
     return localStorage.getItem('swarna_active_tenant') || 'tenant-1';
   });
 
@@ -287,6 +338,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         d1ReadyRef.current = true;
       } catch {
         // Local preview without Cloudflare Worker binding uses localStorage seamlessly
+      } finally {
+        if (active) setD1HydrationDone(true);
       }
     };
 
@@ -296,9 +349,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
+  const matchedUrlTenant = urlShopParam ? findTenantByParam(tenants, urlShopParam) : undefined;
+  const lockedTenantId = matchedUrlTenant ? matchedUrlTenant.id : null;
+  const isResolvingShopLink = Boolean(urlShopParam && !matchedUrlTenant && !d1HydrationDone);
+
+  useEffect(() => {
+    if (lockedTenantId && activeTenantId !== lockedTenantId && !isSuperAdminAuthenticated) {
+      setActiveTenantIdState(lockedTenantId);
+    }
+  }, [lockedTenantId, activeTenantId, isSuperAdminAuthenticated]);
+
+  const setActiveTenantId = (id: string) => {
+    if (lockedTenantId && !isSuperAdminAuthenticated && id !== lockedTenantId) {
+      return;
+    }
+    setActiveTenantIdState(id);
+  };
+
+  const getTenantShareUrl = (tenantId: string) => {
+    if (typeof window === 'undefined') return `/?shop=${encodeURIComponent(tenantId)}`;
+    return `${window.location.origin}/?shop=${encodeURIComponent(tenantId)}`;
+  };
+
   // Sync to localStorage
   useEffect(() => {
-    localStorage.setItem('swarna_mode', mode);
     localStorage.setItem('swarna_active_tenant', activeTenantId);
     localStorage.setItem('swarna_lang', lang);
     localStorage.setItem('swarna_tenants', JSON.stringify(tenants));
@@ -638,10 +712,92 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.location.reload();
   };
 
+  const openAdminLogin = (tab: 'staff' | 'super_admin' = 'staff') => {
+    setLoginInitialTab(tab);
+    setShowAdminLoginModal(true);
+  };
+
+  const closeAdminLogin = () => {
+    setShowAdminLoginModal(false);
+  };
+
+  const authenticateShopStaff = (tenantId: string) => {
+    setActiveTenantId(tenantId);
+    setAuthenticatedShopId(tenantId);
+    setShowAdminLoginModal(false);
+    setModeState('shop_erp');
+  };
+
+  const authenticateSuperAdmin = (token?: string) => {
+    setIsSuperAdminAuthenticated(true);
+    setSuperAdminToken(token || null);
+    setShowAdminLoginModal(false);
+    setModeState('super_admin');
+  };
+
+  const logoutAuth = () => {
+    void logoutServerSession(superAdminToken);
+    setAuthenticatedShopId(null);
+    setIsSuperAdminAuthenticated(false);
+    setSuperAdminToken(null);
+    setModeState('customer_front');
+  };
+
+  const updateTenant = (updated: Tenant) => {
+    setTenants((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+  };
+
+  const toggleTenantStatus = (tenantId: string) => {
+    setTenants((prev) =>
+      prev.map((t) =>
+        t.id === tenantId ? { ...t, status: t.status === 'active' ? 'paused' : 'active' } : t
+      )
+    );
+  };
+
+  const deleteTenant = (tenantId: string) => {
+    setTenants((prev) => {
+      if (prev.length <= 1) return prev;
+      const filtered = prev.filter((t) => t.id !== tenantId);
+      if (activeTenantId === tenantId && filtered[0]) {
+        setActiveTenantId(filtered[0].id);
+      }
+      return filtered;
+    });
+  };
+
+  const setMode = (target: 'super_admin' | 'customer_front' | 'shop_erp') => {
+    if (target === 'customer_front') {
+      setModeState('customer_front');
+      return;
+    }
+    if (target === 'shop_erp') {
+      if (isSuperAdminAuthenticated || authenticatedShopId === activeTenantId) {
+        setModeState('shop_erp');
+      } else {
+        openAdminLogin('staff');
+      }
+      return;
+    }
+    if (target === 'super_admin') {
+      if (isSuperAdminAuthenticated) {
+        setModeState('super_admin');
+      } else {
+        openAdminLogin('super_admin');
+      }
+    }
+  };
+
   return (
     <StoreContext.Provider value={{
       mode, setMode,
-      activeTenantId, setActiveTenantId, activeTenant, tenants, setTenants,
+      authenticatedShopId, isSuperAdminAuthenticated, superAdminToken,
+      showAdminLoginModal, loginInitialTab,
+      openAdminLogin, closeAdminLogin,
+      authenticateShopStaff, authenticateSuperAdmin, logoutAuth,
+      activeTenantId, setActiveTenantId, lockedTenantId, urlShopParam, isResolvingShopLink, getTenantShareUrl,
+      activeTenant, tenants, setTenants,
+      updateTenant, toggleTenantStatus, deleteTenant,
       lang, setLang,
       isOnline, setIsOnline, offlineQueue,
       bullionRates, updateBullionRates,

@@ -1,10 +1,11 @@
 import { D1Database, handleSyncGet, handleSyncPost } from './syncHandler';
+import { AuthEnv, handleAuthRequest } from './authHandler';
 
 interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
-interface WorkerEnv {
+interface WorkerEnv extends AuthEnv {
   DB?: D1Database;
   ASSETS: AssetsFetcher;
 }
@@ -21,6 +22,10 @@ export default {
         return handleSyncPost(env.DB, request);
       }
       return new Response('Method Not Allowed', { status: 405 });
+    }
+
+    if (url.pathname === '/api/auth') {
+      return handleAuthRequest(env, request);
     }
 
     return env.ASSETS.fetch(request);

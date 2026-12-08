@@ -12,7 +12,7 @@ import {
 export const CustomerFrontPage: React.FC = () => {
   const { 
     activeTenant, bullionRates, products, tenantCategories, lang, 
-    setMode, customerBag, addToCustomerBag, removeFromCustomerBag, clearCustomerBag 
+    openAdminLogin, customerBag, addToCustomerBag, removeFromCustomerBag, clearCustomerBag 
   } = useStore();
   const t = translations[lang];
 
@@ -42,10 +42,10 @@ export const CustomerFrontPage: React.FC = () => {
             Support Helpline: +91 98000 11223 • support@swarnacloud.in
           </div>
           <button
-            onClick={() => setMode('super_admin')}
+            onClick={() => openAdminLogin('super_admin')}
             className="w-full bg-slate-900 hover:bg-slate-800 text-white py-3 rounded-xl font-bold text-sm shadow transition flex items-center justify-center gap-2"
           >
-            <span>Return to Super Admin Portal</span>
+            <span>Super Admin Login</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -98,38 +98,38 @@ export const CustomerFrontPage: React.FC = () => {
       
       {/* Shop Header & Live Bullion Ticker */}
       <div className="bg-slate-900 text-slate-100 border-b border-amber-600/30">
-        <div className="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
           
           {/* Logo & Name */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <img 
               src={activeTenant.logo} 
               alt={activeTenant.name} 
-              className="w-14 h-14 rounded-2xl object-cover border-2 border-amber-500 shadow-md"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-500 shadow-md shrink-0"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl md:text-2xl font-bold tracking-wide text-amber-100">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl md:text-2xl font-bold tracking-wide text-amber-100">
                   {activeTenant.name}
                 </h1>
-                <span className="bg-amber-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 shadow">
+                <span className="bg-amber-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 shadow shrink-0">
                   <Award className="w-3 h-3" /> BIS 916
                 </span>
               </div>
-              <div className="text-xs text-slate-400 flex items-center gap-2 mt-1">
-                <span className="flex items-center gap-1"><MapPin className="w-3 h-3 text-amber-500" /> {activeTenant.city}, {activeTenant.state}</span>
-                <span>•</span>
+              <div className="text-xs text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
+                <span className="flex items-center gap-1"><MapPin className="w-3 h-3 text-amber-500 shrink-0" /> {activeTenant.city}, {activeTenant.state}</span>
+                <span className="hidden sm:inline">•</span>
                 <span>Hallmark Lic: {activeTenant.hallmarkLicense}</span>
               </div>
             </div>
           </div>
 
           {/* Live Bullion Ticker */}
-          <div className="bg-slate-800/90 border border-slate-700/80 px-4 py-2 rounded-2xl flex items-center gap-4 overflow-x-auto max-w-full text-xs font-mono">
+          <div className="bg-slate-800/90 border border-slate-700/80 px-3.5 py-2 rounded-2xl flex items-center gap-3 overflow-x-auto max-w-full text-xs font-mono">
             <div className="flex items-center gap-1 text-amber-400 font-bold shrink-0">
               <Sparkles className="w-3.5 h-3.5" /> LIVE RATES:
             </div>
-            <div className="flex items-center gap-4 text-slate-200">
+            <div className="flex items-center gap-3 text-slate-200 whitespace-nowrap">
               <div>24K: <span className="text-amber-400 font-bold">₹{rates.gold24k}/g</span></div>
               <div>22K: <span className="text-amber-400 font-bold">₹{rates.gold22k}/g</span></div>
               <div>18K: <span className="text-amber-400 font-bold">₹{rates.gold18k}/g</span></div>
@@ -137,12 +137,12 @@ export const CustomerFrontPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Staff Login Button */}
+          {/* Admin / Staff Login Button */}
           <button
-            onClick={() => setMode('shop_erp')}
-            className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow transition shrink-0"
+            onClick={() => openAdminLogin('staff')}
+            className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow transition shrink-0 whitespace-nowrap"
           >
-            <span>{t.staffLogin}</span>
+            <span>Admin / Staff Login</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
 
@@ -201,10 +201,10 @@ export const CustomerFrontPage: React.FC = () => {
 
       {/* Filters & Search Bar */}
       <div className="max-w-7xl mx-auto px-4 mt-4">
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
           
           {/* Search Input */}
-          <div className="relative w-full md:w-80">
+          <div className="relative w-full lg:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
             <input 
               type="text"
@@ -216,7 +216,7 @@ export const CustomerFrontPage: React.FC = () => {
           </div>
 
           {/* Purity Filter */}
-          <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto">
+          <div className="flex items-center gap-2 overflow-x-auto max-w-full">
             <span className="text-xs font-semibold text-slate-500 uppercase shrink-0">Purity:</span>
             {purities.map(p => (
               <button
@@ -232,7 +232,7 @@ export const CustomerFrontPage: React.FC = () => {
           </div>
 
           {/* Budget Filter */}
-          <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto">
+          <div className="flex items-center gap-2 max-w-full">
             <span className="text-xs font-semibold text-slate-500 uppercase shrink-0">Budget:</span>
             <select
               value={selectedBudget}
