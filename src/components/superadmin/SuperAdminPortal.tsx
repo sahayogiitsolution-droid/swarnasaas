@@ -27,6 +27,8 @@ export const SuperAdminPortal: React.FC = () => {
     khataEntries,
     girviLoans,
     setActiveTenantId,
+    publicBaseUrl,
+    setPublicBaseUrl,
     getTenantShareUrl,
     setMode,
     logoutAuth,
@@ -356,37 +358,62 @@ export const SuperAdminPortal: React.FC = () => {
 
       {/* Tenants Fleet Control Table */}
       <div className="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="font-bold text-slate-900 text-lg">Client Tenants — Full ERP & Password Control</h2>
-            <span className="text-xs text-slate-500 font-medium">
-              Showing {filteredTenants.length} of {totalShops} registered jewelry shops
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex items-center">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search shop, owner, city..."
-                className="pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
+        <div className="px-6 py-4 border-b border-slate-200 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-slate-900 text-lg">Client Tenants — Full ERP & Password Control</h2>
+              <span className="text-xs text-slate-500 font-medium">
+                Showing {filteredTenants.length} of {totalShops} registered jewelry shops
+              </span>
             </div>
-            <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
-              {(['all', 'active', 'paused'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setStatusFilter(f)}
-                  className={`px-2.5 py-1 rounded-lg transition ${
-                    statusFilter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  {f === 'all' ? 'All' : f === 'active' ? 'Active' : 'On Hold'}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex items-center">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search shop, owner, city..."
+                  className="pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                />
+              </div>
+              <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+                {(['all', 'active', 'paused'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setStatusFilter(f)}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      statusFilter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {f === 'all' ? 'All' : f === 'active' ? 'Active' : 'On Hold'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-amber-900">
+              <Link2 className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span>Cloudflare / Live Domain URL:</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 flex-1 max-w-xl">
+              <input
+                type="url"
+                value={publicBaseUrl}
+                onChange={(e) => setPublicBaseUrl(e.target.value)}
+                placeholder="https://swarnasaas.swarnasaas.workers.dev"
+                className="flex-1 min-w-[200px] px-2.5 py-1 bg-white border border-amber-300 rounded-lg font-mono text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+              <button
+                type="button"
+                onClick={() => setPublicBaseUrl('https://swarnasaas.swarnasaas.workers.dev')}
+                className="px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-lg text-[11px] font-bold"
+              >
+                Use Workers URL
+              </button>
             </div>
           </div>
         </div>
@@ -438,10 +465,13 @@ export const SuperAdminPortal: React.FC = () => {
                     </td>
 
                     <td className="py-4 px-4">
-                      <div className="space-y-1.5 max-w-[190px]">
-                        <div className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-700">
+                      <div className="space-y-1.5 max-w-[230px]">
+                        <div
+                          title={shopUrl}
+                          className="flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-700"
+                        >
                           <Link2 className="w-3 h-3 text-amber-600 shrink-0" />
-                          <span className="truncate">?shop={tenant.id}</span>
+                          <span className="truncate">{shopUrl.replace(/^https?:\/\//, '')}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <button

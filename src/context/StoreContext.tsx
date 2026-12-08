@@ -35,6 +35,8 @@ interface StoreContextType {
   lockedTenantId: string | null;
   urlShopParam: string | null;
   isResolvingShopLink: boolean;
+  publicBaseUrl: string;
+  setPublicBaseUrl: (url: string) => void;
   getTenantShareUrl: (tenantId: string) => string;
   activeTenant: Tenant;
   tenants: Tenant[];
@@ -123,11 +125,25 @@ const findTenantByParam = (list: Tenant[], param: string): Tenant | undefined =>
   );
 };
 
+const DEFAULT_CLOUDFLARE_URL = 'https://swarnasaas.swarnasaas.workers.dev';
+
+const resolveDefaultPublicBaseUrl = (): string => {
+  if (typeof window === 'undefined') return DEFAULT_CLOUDFLARE_URL;
+  const saved = localStorage.getItem('swarna_public_base_url');
+  if (saved && saved.trim()) return saved.trim().replace(/\/+$/, '');
+  const host = window.location.hostname.toLowerCase();
+  if (host.endsWith('.run.app') || host === 'localhost' || host === '127.0.0.1') {
+    return DEFAULT_CLOUDFLARE_URL;
+  }
+  return window.location.origin.replace(/\/+$/, '');
+};
+
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [urlShopParam] = useState<string | null>(() => extractShopParamFromUrl());
   const [d1HydrationDone, setD1HydrationDone] = useState<boolean>(false);
+  const [publicBaseUrl, setPublicBaseUrlState] = useState<string>(() => resolveDefaultPublicBaseUrl());
 
   const [mode, setModeState] = useState<'super_admin' | 'customer_front' | 'shop_erp'>('customer_front');
   const [authenticatedShopId, setAuthenticatedShopId] = useState<string | null>(null);
@@ -366,9 +382,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setActiveTenantIdState(id);
   };
 
+  const setPublicBaseUrl = (url: string) => {
+    const cleaned = url.trim().replace(/\/+$/, '');
+    const finalUrl = cleaned || DEFAULT_CLOUDFLARE_URL;
+    setPublicBaseUrlState(finalUrl);
+    localStorage.setItem('swarna_public_base_url', finalUrl);
+  };
+
   const getTenantShareUrl = (tenantId: string) => {
-    if (typeof window === 'undefined') return `/?shop=${encodeURIComponent(tenantId)}`;
-    return `${window.location.origin}/?shop=${encodeURIComponent(tenantId)}`;
+    const cleanBase = (publicBaseUrl || DEFAULT_CLOUDFLARE_URL).replace(/\/+$/, '');
+    return `${cleanBase}/?shop=${encodeURIComponent(tenantId)}`;
   };
 
   // Sync to localStorage
@@ -795,7 +818,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showAdminLoginModal, loginInitialTab,
       openAdminLogin, closeAdminLogin,
       authenticateShopStaff, authenticateSuperAdmin, logoutAuth,
-      activeTenantId, setActiveTenantId, lockedTenantId, urlShopParam, isResolvingShopLink, getTenantShareUrl,
+      activeTenantId, setActiveTenantId, lockedTenantId, urlShopParam, isResolvingShopLink, publicBaseUrl, setPublicBaseUrl, getTenantShareUrl,
       activeTenant, tenants, setTenants,
       updateTenant, toggleTenantStatus, deleteTenant,
       lang, setLang,
