@@ -1,0 +1,6 @@
+{
+  "name": "SwarnaCloud SaaS",
+  "description": "Multi-Tenant Jewelry Retail & ERP SaaS with POS, Inventory, Karigar, Kitty, Girvi & Accounting",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

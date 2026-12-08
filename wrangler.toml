@@ -1,0 +1,12 @@
+name = "swarnacloud-saas"
+compatibility_date = "2026-04-01"
+pages_build_output_dir = "dist"
+
+# After creating your D1 database with:
+#   npx wrangler d1 create swarnacloud-db
+# Replace YOUR_D1_DATABASE_ID below with the generated database_id,
+# or bind DB directly in Cloudflare Dashboard -> Pages -> Settings -> Bindings.
+[[d1_databases]]
+binding = "DB"
+database_name = "swarnacloud-db"
+database_id = "YOUR_D1_DATABASE_ID"
