@@ -1,5 +1,6 @@
 import { D1Database, handleSyncGet, handleSyncPost } from './syncHandler';
 import { AuthEnv, handleAuthRequest } from './authHandler';
+import { handleInvoicePdfGet, handleInvoicePdfPost } from './invoicePdfHandler';
 
 interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
@@ -68,6 +69,17 @@ export default {
 
     if (url.pathname === '/api/auth') {
       response = await handleAuthRequest(env, request);
+      return applySecurityHeaders(response, url.pathname);
+    }
+
+    if (url.pathname === '/api/invoice-pdf') {
+      if (request.method === 'GET') {
+        response = await handleInvoicePdfGet(env.DB, request);
+      } else if (request.method === 'POST') {
+        response = await handleInvoicePdfPost(env.DB, request);
+      } else {
+        response = new Response('Method Not Allowed', { status: 405 });
+      }
       return applySecurityHeaders(response, url.pathname);
     }
 

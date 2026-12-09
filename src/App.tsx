@@ -10,6 +10,7 @@ import { SuperAdminPortal } from './components/superadmin/SuperAdminPortal';
 import { CustomerFrontPage } from './components/customer/CustomerFrontPage';
 import { ErpLayout } from './components/erp/ErpLayout';
 import { AdminLoginModal } from './components/common/AdminLoginModal';
+import { PublicBillView } from './components/erp/PublicBillView';
 import { Store } from 'lucide-react';
 
 const MainContent: React.FC = () => {
@@ -84,6 +85,13 @@ const MainContent: React.FC = () => {
 };
 
 export default function App() {
+  const billParam =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('bill') : null;
+
+  if (billParam) {
+    return <PublicBillView encodedBill={billParam} />;
+  }
+
   return (
     <StoreProvider>
       <MainContent />

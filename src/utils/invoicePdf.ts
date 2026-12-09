@@ -98,6 +98,12 @@ export const generateInvoicePdf = (
     doc.text(formatRs(invoice.subtotal), 75, y, { align: 'right' });
     y += 4;
 
+    if (invoice.discount > 0) {
+      doc.text('Discount:', 5, y);
+      doc.text(`- ${formatRs(invoice.discount)}`, 75, y, { align: 'right' });
+      y += 4;
+    }
+
     if (invoice.oldGoldExchange) {
       doc.text('Old Gold Exchange:', 5, y);
       doc.text(`- ${formatRs(invoice.oldGoldExchange.value)}`, 75, y, { align: 'right' });
@@ -282,6 +288,14 @@ export const generateInvoicePdf = (
     doc.text(formatRs(invoice.subtotal), right - 2, y, { align: 'right' });
     y += 5.5;
 
+    if (invoice.discount > 0) {
+      doc.setTextColor(4, 120, 87);
+      doc.text('Discount:', summaryLeft, y);
+      doc.text(`- ${formatRs(invoice.discount)}`, right - 2, y, { align: 'right' });
+      doc.setTextColor(15, 23, 42);
+      y += 5.5;
+    }
+
     if (invoice.oldGoldExchange) {
       doc.setTextColor(190, 18, 60);
       doc.text(`Old Gold Exchange (${invoice.oldGoldExchange.netWeight}g):`, summaryLeft, y);
@@ -351,7 +365,11 @@ export const generateInvoicePdf = (
   return { doc, filename, blob, file };
 };
 
-export const buildWhatsAppInvoiceMessage = (invoice: Invoice, tenant: Tenant): string => {
+export const buildWhatsAppInvoiceMessage = (
+  invoice: Invoice,
+  tenant: Tenant,
+  pdfUrl?: string
+): string => {
   const paid = invoice.amountPaid ?? invoice.grandTotal;
   const due = invoice.balanceDue ?? 0;
 
@@ -372,14 +390,99 @@ export const buildWhatsAppInvoiceMessage = (invoice: Invoice, tenant: Tenant): s
     `*Items Purchased:*`,
     itemsText,
     ``,
+    invoice.discount > 0 ? `🏷️ *Discount:* -₹${invoice.discount.toLocaleString('en-IN')}` : '',
     invoice.oldGoldExchange ? `♻️ *Old Gold Exchange:* -₹${invoice.oldGoldExchange.value.toLocaleString('en-IN')}` : '',
     invoice.type === 'gst_invoice' ? `🏛️ *GST (3%):* ₹${Math.round(invoice.cgst + invoice.sgst).toLocaleString('en-IN')}` : '',
     `💰 *Grand Total:* *₹${invoice.grandTotal.toLocaleString('en-IN')}*`,
     `✅ *Paid (${invoice.paymentMode.toUpperCase()}):* ₹${paid.toLocaleString('en-IN')}`,
     due > 0 ? `⚠️ *Baki / Balance Due:* *₹${due.toLocaleString('en-IN')}*` : '',
+    pdfUrl ? `` : '',
+    pdfUrl ? `📄 *Open / Download PDF Bill:*\n${pdfUrl}` : '',
     ``,
     `Thank you for choosing ${tenant.name}! 🙏`
   ]
-    .filter(Boolean)
+    .filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
     .join('\n');
+};
+
+export const buildWhatsAppPdfMessage = (
+  invoice: Invoice,
+  tenant: Tenant,
+  pdfUrl: string
+): string => {
+  const paid = invoice.amountPaid ?? invoice.grandTotal;
+  const due = invoice.balanceDue ?? 0;
+
+  return [
+    `💎 *${tenant.name}*`,
+    `📄 *${invoice.type === 'gst_invoice' ? 'PDF Tax Invoice' : 'PDF Estimate Bill'}:* ${invoice.invoiceNo}`,
+    `📅 *Date:* ${invoice.date}`,
+    `👤 *Customer:* ${invoice.customerName}`,
+    `💰 *Grand Total:* *₹${invoice.grandTotal.toLocaleString('en-IN')}*`,
+    `✅ *Paid:* ₹${paid.toLocaleString('en-IN')}`,
+    due > 0 ? `⚠️ *Baki / Due:* *₹${due.toLocaleString('en-IN')}*` : '',
+    ``,
+    `👇 *Tap link to Open / Download PDF Bill:*`,
+    pdfUrl,
+    ``,
+    `Thank you for shopping with ${tenant.name}! 🙏`
+  ]
+    .filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''))
+    .join('\n');
+};
+
+export interface PublicBillPayload {
+  invoice: Invoice;
+  tenant: Pick<Tenant, 'id' | 'name' | 'city' | 'state' | 'phone' | 'whatsapp' | 'gstin' | 'hallmarkLicense'>;
+}
+
+const toUrlSafeBase64 = (bytes: Uint8Array): string => {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+const fromUrlSafeBase64 = (str: string): Uint8Array => {
+  const normalized = str.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  const binary = atob(normalized + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+};
+
+export const encodePublicBillPayload = (invoice: Invoice, tenant: Tenant): string => {
+  const payload: PublicBillPayload = {
+    invoice,
+    tenant: {
+      id: tenant.id,
+      name: tenant.name,
+      city: tenant.city,
+      state: tenant.state,
+      phone: tenant.phone,
+      whatsapp: tenant.whatsapp,
+      gstin: tenant.gstin,
+      hallmarkLicense: tenant.hallmarkLicense,
+    },
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  return toUrlSafeBase64(bytes);
+};
+
+export const decodePublicBillPayload = (encoded: string): PublicBillPayload | null => {
+  try {
+    if (!encoded || encoded.length > 16000) return null;
+    const bytes = fromUrlSafeBase64(encoded.trim());
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!parsed?.invoice?.invoiceNo || !parsed?.tenant?.name || !Array.isArray(parsed?.invoice?.items)) {
+      return null;
+    }
+    return parsed as PublicBillPayload;
+  } catch {
+    return null;
+  }
 };

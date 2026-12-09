@@ -30,7 +30,7 @@ const toHex = (bytes: Uint8Array): string =>
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
-const generateRandomHex = (byteLength = 16): string => {
+export const generateRandomHex = (byteLength = 16): string => {
   const bytes = new Uint8Array(byteLength);
   crypto.getRandomValues(bytes);
   return toHex(bytes);
@@ -58,7 +58,7 @@ const hashPassword = async (password: string, salt: string): Promise<string> => 
   return toHex(new Uint8Array(bits));
 };
 
-const constantTimeEqual = (a: string, b: string): boolean => {
+export const constantTimeEqual = (a: string, b: string): boolean => {
   const maxLen = Math.max(a.length, b.length);
   let diff = a.length ^ b.length;
   for (let i = 0; i < maxLen; i++) {

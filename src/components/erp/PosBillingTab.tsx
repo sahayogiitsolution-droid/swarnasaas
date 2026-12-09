@@ -24,6 +24,8 @@ export const PosBillingTab: React.FC = () => {
   const [customerPan, setCustomerPan] = useState('');
   const [paymentMode, setPaymentMode] = useState<'cash' | 'upi' | 'card' | 'neft' | 'khata'>('upi');
   const [amountPaidInput, setAmountPaidInput] = useState<string>('');
+  const [discountMode, setDiscountMode] = useState<'amount' | 'percent'>('amount');
+  const [discountInput, setDiscountInput] = useState<string>('');
 
   const [selectedItems, setSelectedItems] = useState<InvoiceItem[]>([]);
   const [selectedProductSku, setSelectedProductSku] = useState('');
@@ -96,7 +98,16 @@ export const PosBillingTab: React.FC = () => {
   const selectedKitty = tenantKittyMembers.find(k => k.id === selectedKittyMemberId);
   const kittyValue = selectedKitty ? (selectedKitty.mode === 'gold_grams' ? selectedKitty.goldAccumulatedGrams * rates.gold22k : selectedKitty.cashAccumulated) : 0;
 
-  const taxableAmount = Math.max(0, subtotal - oldGoldValue - kittyValue);
+  // Discount calculation (₹ Amount or % of Subtotal)
+  const rawDiscountVal = Math.max(0, Number(discountInput) || 0);
+  const effectiveDiscountPct = discountMode === 'percent' ? Math.min(100, rawDiscountVal) : 0;
+  const discountAmount =
+    discountMode === 'percent'
+      ? Math.round((subtotal * effectiveDiscountPct) / 100)
+      : Math.min(subtotal, Math.round(rawDiscountVal));
+  const netAfterDiscount = Math.max(0, subtotal - discountAmount);
+
+  const taxableAmount = Math.max(0, netAfterDiscount - oldGoldValue - kittyValue);
   const cgst = billType === 'gst_invoice' ? taxableAmount * 0.015 : 0;
   const sgst = billType === 'gst_invoice' ? taxableAmount * 0.015 : 0;
   const grandTotal = Math.round(taxableAmount + cgst + sgst);
@@ -146,7 +157,7 @@ export const PosBillingTab: React.FC = () => {
       subtotal,
       cgst,
       sgst,
-      discount: 0,
+      discount: discountAmount,
       roundOff: 0,
       grandTotal,
       amountPaid: finalAmountPaid,
@@ -162,6 +173,7 @@ export const PosBillingTab: React.FC = () => {
     setCustomerName('');
     setCustomerPhone('');
     setAmountPaidInput('');
+    setDiscountInput('');
   };
 
   return (
@@ -502,12 +514,86 @@ export const PosBillingTab: React.FC = () => {
             )}
           </div>
 
+          {/* Discount Tab (% or ₹ Amount) */}
+          <div className="border-t pt-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-bold text-slate-800">
+                Discount (छूट)
+              </label>
+              <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscountMode('amount');
+                    setDiscountInput('');
+                  }}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    discountMode === 'amount'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  ₹ Amount
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscountMode('percent');
+                    setDiscountInput('');
+                  }}
+                  className={`px-2.5 py-1 rounded-md transition ${
+                    discountMode === 'percent'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  % Percent
+                </button>
+              </div>
+            </div>
+
+            <div className="relative flex items-center">
+              <span className="absolute left-3 text-xs font-bold text-slate-500">
+                {discountMode === 'amount' ? '₹' : '%'}
+              </span>
+              <input
+                type="number"
+                min="0"
+                max={discountMode === 'percent' ? 100 : undefined}
+                step={discountMode === 'percent' ? '0.1' : '1'}
+                placeholder={discountMode === 'amount' ? 'Enter discount in ₹ (e.g. 500)' : 'Enter discount % (e.g. 5)'}
+                value={discountInput}
+                onChange={(e) => setDiscountInput(e.target.value)}
+                className="w-full pl-8 pr-24 py-2 border rounded-xl text-sm font-mono font-bold text-emerald-700 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              />
+              {discountAmount > 0 && (
+                <span className="absolute right-3 text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                  - ₹{discountAmount.toLocaleString('en-IN')}
+                </span>
+              )}
+            </div>
+          </div>
+
           {/* Bill Grand Total Summary */}
           <div className="bg-amber-50 p-4 rounded-2xl border border-amber-200 space-y-2 font-mono text-sm">
             <div className="flex justify-between text-slate-700">
               <span>Subtotal:</span>
               <span>₹{subtotal.toLocaleString('en-IN')}</span>
             </div>
+            {discountAmount > 0 && (
+              <>
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>
+                    Discount{discountMode === 'percent' ? ` (${effectiveDiscountPct}%)` : ''}:
+                  </span>
+                  <span>- ₹{discountAmount.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between text-slate-800 text-xs border-t border-amber-200/80 pt-1">
+                  <span>Net Subtotal:</span>
+                  <span>₹{netAfterDiscount.toLocaleString('en-IN')}</span>
+                </div>
+              </>
+            )}
             {enableOldGold && oldGoldValue > 0 && (
               <div className="flex justify-between text-rose-700">
                 <span>Old Gold Exchange:</span>

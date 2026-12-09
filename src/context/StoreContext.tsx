@@ -26,6 +26,7 @@ interface StoreContextType {
   authenticatedShopId: string | null;
   isSuperAdminAuthenticated: boolean;
   superAdminToken: string | null;
+  authToken: string | null;
   showAdminLoginModal: boolean;
   loginInitialTab: 'staff' | 'super_admin';
   openAdminLogin: (tab?: 'staff' | 'super_admin') => void;
@@ -1027,7 +1028,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return (
     <StoreContext.Provider value={{
       mode, setMode,
-      authenticatedShopId, isSuperAdminAuthenticated, superAdminToken,
+      authenticatedShopId, isSuperAdminAuthenticated, superAdminToken, authToken: activeAuthToken,
       showAdminLoginModal, loginInitialTab,
       openAdminLogin, closeAdminLogin,
       authenticateShopStaff, authenticateSuperAdmin, logoutAuth,

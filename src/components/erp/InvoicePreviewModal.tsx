@@ -1,8 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Invoice, Tenant } from '../../types';
 import { translations } from '../../i18n';
 import { useStore } from '../../context/StoreContext';
-import { generateInvoicePdf, buildWhatsAppInvoiceMessage } from '../../utils/invoicePdf';
+import {
+  generateInvoicePdf,
+  buildWhatsAppInvoiceMessage,
+  buildWhatsAppPdfMessage,
+  encodePublicBillPayload,
+} from '../../utils/invoicePdf';
+import { sanitizeDigits, sanitizeSafeUrl } from '../../utils/securityGuard';
 import { Printer, Download, Share2, MessageCircle, X, CheckCircle2, Info } from 'lucide-react';
 
 interface InvoicePreviewModalProps {
@@ -18,11 +24,62 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
   onClose,
   initialSize = 'a4'
 }) => {
-  const { lang } = useStore();
+  const { lang, authToken, publicBaseUrl } = useStore();
   const t = translations[lang];
 
   const [printSize, setPrintSize] = useState<'a4' | 'thermal'>(initialSize);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
+  const [hostedPdfUrls, setHostedPdfUrls] = useState<Partial<Record<'a4' | 'thermal', string>>>({});
+
+  useEffect(() => {
+    if (!authToken) return;
+    let active = true;
+
+    const uploadPdfForDirectWhatsAppLink = async () => {
+      try {
+        const { doc, filename } = generateInvoicePdf(invoice, tenant, printSize);
+        const dataUri = doc.output('datauristring');
+        const commaIdx = dataUri.indexOf(',');
+        const pdfBase64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : '';
+        if (!pdfBase64) return;
+
+        const res = await fetch('/api/invoice-pdf', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            invoiceId: invoice.id,
+            tenantId: tenant.id,
+            size: printSize,
+            filename,
+            pdfBase64,
+          }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) return;
+        const json = await res.json();
+        if (!active || !json?.configured || !json?.ok || !json?.id || !json?.token) return;
+
+        const safeBase = (
+          sanitizeSafeUrl(publicBaseUrl) || 'https://swarnasaas.swarnasaas.workers.dev'
+        ).replace(/\/+$/, '');
+        const fullUrl = `${safeBase}/api/invoice-pdf?id=${encodeURIComponent(
+          json.id
+        )}&token=${encodeURIComponent(json.token)}`;
+
+        setHostedPdfUrls((prev) => ({ ...prev, [printSize]: fullUrl }));
+      } catch {
+        // Offline / local preview fallback still saves PDF and opens customer WhatsApp chat
+      }
+    };
+
+    void uploadPdfForDirectWhatsAppLink();
+    return () => {
+      active = false;
+    };
+  }, [invoice, tenant, printSize, authToken, publicBaseUrl]);
 
   const handlePrint = () => {
     window.print();
@@ -37,10 +94,39 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
     });
   };
 
-  const handleDirectSharePdf = async () => {
-    const { doc, filename, file } = generateInvoicePdf(invoice, tenant, printSize);
-    const message = buildWhatsAppInvoiceMessage(invoice, tenant);
+  // Build direct Customer WhatsApp URL with country code normalization + PDF bill link
+  const rawDigits = sanitizeDigits(invoice.customerPhone);
+  const waPhone = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
+  const safeBase = (
+    sanitizeSafeUrl(publicBaseUrl) || 'https://swarnasaas.swarnasaas.workers.dev'
+  ).replace(/\/+$/, '');
+  const fallbackBillUrl = `${safeBase}/?bill=${encodeURIComponent(
+    encodePublicBillPayload(invoice, tenant)
+  )}`;
+  const activePdfUrl = hostedPdfUrls[printSize] || fallbackBillUrl;
+  const isDirectD1Pdf = Boolean(hostedPdfUrls[printSize]);
 
+  const waPdfMessage = encodeURIComponent(
+    buildWhatsAppPdfMessage(invoice, tenant, activePdfUrl)
+  );
+  const waSharePdfUrl = waPhone
+    ? `https://wa.me/${waPhone}?text=${waPdfMessage}`
+    : `https://wa.me/?text=${waPdfMessage}`;
+
+  const waMessage = encodeURIComponent(
+    buildWhatsAppInvoiceMessage(invoice, tenant, activePdfUrl)
+  );
+  const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waMessage}` : `https://wa.me/?text=${waMessage}`;
+
+  const handleSharePdfDirectClick = () => {
+    setFeedback({
+      type: 'success',
+      text: `Customer (${invoice.customerPhone}) ka WhatsApp chat PDF Bill Link ke saath khul raha hai — Send dabate hi customer ko PDF bill mil jayega!`,
+    });
+  };
+
+  const handleMobileAttachPdf = async () => {
+    const { doc, filename, file } = generateInvoicePdf(invoice, tenant, printSize);
     const canShareFile =
       typeof navigator !== 'undefined' &&
       typeof navigator.share === 'function' &&
@@ -50,40 +136,21 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
     if (canShareFile) {
       try {
         await navigator.share({
-          title: `${tenant.name} - ${invoice.invoiceNo}`,
-          text: message,
-          files: [file]
-        });
-        setFeedback({
-          type: 'success',
-          text: 'PDF share sheet opened — select WhatsApp to send directly!'
+          title: filename,
+          files: [file],
         });
         return;
       } catch (err: any) {
         if (err?.name === 'AbortError') return;
       }
     }
-
-    // Fallback when Web Share with files isn't supported (e.g., Desktop browser / embedded iframe)
     doc.save(filename);
-    setFeedback({
-      type: 'info',
-      text: `Direct PDF attach is only supported in Mobile/PWA Share Sheet. PDF (${filename}) has been downloaded — attach it in WhatsApp or click "WhatsApp Bill".`
-    });
   };
 
-  // Build WhatsApp URL with country code normalization
-  const rawDigits = invoice.customerPhone.replace(/[^0-9]/g, '');
-  const waPhone = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
-  const waMessage = encodeURIComponent(buildWhatsAppInvoiceMessage(invoice, tenant));
-  const waUrl = waPhone ? `https://wa.me/${waPhone}?text=${waMessage}` : `https://wa.me/?text=${waMessage}`;
-
   const handleWhatsAppClick = () => {
-    const { doc, filename } = generateInvoicePdf(invoice, tenant, printSize);
-    doc.save(filename);
     setFeedback({
       type: 'success',
-      text: `PDF (${filename}) downloaded & WhatsApp bill summary opened!`
+      text: `Customer (${invoice.customerPhone}) ka WhatsApp chat full bill summary + PDF link ke saath khul raha hai!`,
     });
   };
 
@@ -204,6 +271,12 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
               <span>Subtotal:</span>
               <span>₹{invoice.subtotal.toLocaleString('en-IN')}</span>
             </div>
+            {invoice.discount > 0 && (
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>Discount:</span>
+                <span>- ₹{invoice.discount.toLocaleString('en-IN')}</span>
+              </div>
+            )}
             {invoice.oldGoldExchange && (
               <div className="flex justify-between text-rose-700">
                 <span>Old Gold Exchange ({invoice.oldGoldExchange.netWeight}g):</span>
@@ -295,15 +368,17 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
               <span>Download PDF</span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleDirectSharePdf}
+            <a
+              href={waSharePdfUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleSharePdfDirectClick}
               className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition"
-              title="Directly share PDF file via Mobile Share Sheet (Android / iOS PWA)"
+              title="Directly opens customer's WhatsApp chat with clickable PDF Bill link"
             >
               <Share2 className="w-4 h-4" />
               <span>Share PDF</span>
-            </button>
+            </a>
 
             <a
               href={waUrl}
@@ -311,24 +386,43 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({
               rel="noopener noreferrer"
               onClick={handleWhatsAppClick}
               className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow flex items-center justify-center gap-1.5 transition"
-              title="Downloads PDF & opens customer WhatsApp chat with full itemized bill"
+              title="Opens customer's exact WhatsApp chat with full itemized bill & PDF link"
             >
               <MessageCircle className="w-4 h-4" />
               <span>WhatsApp Bill</span>
             </a>
           </div>
 
-          <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
             <span>
-              Tip: Mobile par <b>Share PDF</b> se PDF seedhe WhatsApp par attach hota hai; Desktop par <b>WhatsApp Bill</b> PDF download + bill summary open karta hai.
+              {isDirectD1Pdf ? (
+                <>
+                  ✅ <b>Direct PDF Link Ready:</b> <b>Share PDF</b> seedhe <b>{invoice.customerPhone}</b> par official PDF download link bhejega (bina download prompt ke).
+                </>
+              ) : (
+                <>
+                  <b>Share PDF</b> click karne par seedhe <b>{invoice.customerPhone}</b> ka WhatsApp khulega aur bill PDF link chala jayega.
+                </>
+              )}
             </span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-1.5 border rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50 shrink-0 ml-3"
-            >
-              Close
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                <button
+                  type="button"
+                  onClick={handleMobileAttachPdf}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-semibold text-slate-700"
+                >
+                  Attach PDF File
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-1.5 border rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
 
