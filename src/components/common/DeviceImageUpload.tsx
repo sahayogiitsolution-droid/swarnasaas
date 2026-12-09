@@ -20,16 +20,21 @@ export const DeviceImageUpload: React.FC<DeviceImageUploadProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const handleFileChange = async (file: File) => {
-    if (!file || !file.type.startsWith('image/')) return;
+    if (!file || !file.type.startsWith('image/')) {
+      setUploadError('Please choose a valid JPG, PNG, or WEBP image file.');
+      return;
+    }
+    setUploadError(null);
     setIsUploading(true);
     try {
-      const compressed = await compressImageFile(file, maxDimension);
+      const quality = aspectRatio === 'banner' ? 0.8 : 0.82;
+      const compressed = await compressImageFile(file, maxDimension, quality);
       onChange(compressed);
-    } catch (err) {
-      console.error('Upload compression error:', err);
-      alert('Failed to process image file. Please try another image.');
+    } catch {
+      setUploadError('Failed to process image file. Please try another photo.');
     } finally {
       setIsUploading(false);
     }
@@ -71,7 +76,7 @@ export const DeviceImageUpload: React.FC<DeviceImageUploadProps> = ({
         {value ? (
           <div className="flex flex-col sm:flex-row items-center gap-4">
             <div className={`relative bg-white rounded-xl overflow-hidden border shadow-sm shrink-0 ${
-              aspectRatio === 'banner' ? 'w-full sm:w-44 h-24' : 'w-24 h-24'
+              aspectRatio === 'banner' ? 'w-full sm:w-52 aspect-[3/1]' : 'w-24 h-24'
             }`}>
               <img src={value} alt="Preview" className="w-full h-full object-cover" />
               <button
@@ -110,12 +115,18 @@ export const DeviceImageUpload: React.FC<DeviceImageUploadProps> = ({
                 Choose Device Photo / Camera
               </span>
               <p className="text-[10px] text-slate-400 mt-0.5">
-                Supports JPG, PNG, WEBP from phone gallery or camera (auto-compressed)
+                {aspectRatio === 'banner'
+                  ? 'Recommended: 1200 × 400 px (3:1 Landscape) • JPG, PNG, WEBP auto-compressed'
+                  : 'Supports JPG, PNG, WEBP from phone gallery or camera (auto-compressed)'}
               </p>
             </div>
           </div>
         )}
       </div>
+
+      {uploadError && (
+        <p className="text-xs font-semibold text-rose-600">{uploadError}</p>
+      )}
     </div>
   );
 };

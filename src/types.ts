@@ -18,6 +18,7 @@ export interface Tenant {
   bannerHeadline: string;
   bannerSubtitle: string;
   bannerOffer: string;
+  bannerImage?: string;
   primaryColor: string;
 }
 

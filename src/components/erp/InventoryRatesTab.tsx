@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { Product, BullionRates } from '../../types';
 import { translations } from '../../i18n';
 import { 
   Sparkles, Plus, Printer, Edit, Trash2, Search, 
-  Upload, Download, ShieldCheck, Tag, Scale, X, Layers 
+  Upload, Download, ShieldCheck, Tag, Scale, X, Layers,
+  Image as ImageIcon, CheckCircle2, RotateCcw
 } from 'lucide-react';
 import { DeviceImageUpload } from '../common/DeviceImageUpload';
+import { sanitizeSafeUrl } from '../../utils/securityGuard';
 
 export const InventoryRatesTab: React.FC = () => {
   const { 
-    activeTenant, bullionRates, updateBullionRates, 
+    activeTenant, updateTenant, bullionRates, updateBullionRates, 
     tenantCategories, addCategory, deleteCategory,
     products, addProduct, updateProduct, deleteProduct, lang 
   } = useStore();
@@ -27,6 +29,28 @@ export const InventoryRatesTab: React.FC = () => {
   // Bullion form state (24K updates 22K, 18K, 9KT automatically)
   const [rate24k, setRate24k] = useState(currentRates.gold24k);
   const [rateSilver, setRateSilver] = useState(currentRates.silver999);
+  const [ratesSavedMsg, setRatesSavedMsg] = useState<string | null>(null);
+
+  // Storefront Hero Banner Customization State (per shop)
+  const [bannerHeadline, setBannerHeadline] = useState(activeTenant.bannerHeadline || '');
+  const [bannerSubtitle, setBannerSubtitle] = useState(activeTenant.bannerSubtitle || '');
+  const [bannerOffer, setBannerOffer] = useState(activeTenant.bannerOffer || '');
+  const [bannerImage, setBannerImage] = useState(activeTenant.bannerImage || '');
+  const [bannerSavedMsg, setBannerSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const r = bullionRates[activeTenant.id];
+    if (r) {
+      setRate24k(r.gold24k);
+      setRateSilver(r.silver999);
+    }
+    setBannerHeadline(activeTenant.bannerHeadline || '');
+    setBannerSubtitle(activeTenant.bannerSubtitle || '');
+    setBannerOffer(activeTenant.bannerOffer || '');
+    setBannerImage(activeTenant.bannerImage || '');
+    setRatesSavedMsg(null);
+    setBannerSavedMsg(null);
+  }, [activeTenant.id, activeTenant.bannerHeadline, activeTenant.bannerSubtitle, activeTenant.bannerOffer, activeTenant.bannerImage, bullionRates]);
 
   // Auto calculated rates based on 24K
   const calc22k = Math.round(rate24k * 0.916);
@@ -63,7 +87,21 @@ export const InventoryRatesTab: React.FC = () => {
   const handleSaveRates = (e: React.FormEvent) => {
     e.preventDefault();
     updateBullionRates(activeTenant.id, Number(rate24k), Number(rateSilver));
-    alert("24K gold rate updated! All 22K, 18K, 9KT purity rates and jewelry pricing have been automatically recalculated.");
+    setRatesSavedMsg('24K, 22K, 18K, 9KT & Silver rates updated across storefront & POS!');
+    window.setTimeout(() => setRatesSavedMsg(null), 4000);
+  };
+
+  const handleSaveBanner = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateTenant({
+      ...activeTenant,
+      bannerHeadline: bannerHeadline.trim() || `${activeTenant.name} Collection`,
+      bannerSubtitle: bannerSubtitle.trim(),
+      bannerOffer: bannerOffer.trim(),
+      bannerImage: bannerImage.trim() || undefined,
+    });
+    setBannerSavedMsg('Storefront hero banner updated & synced for all devices!');
+    window.setTimeout(() => setBannerSavedMsg(null), 4000);
   };
 
   const handleAddCategory = (e: React.FormEvent) => {
@@ -204,6 +242,133 @@ export const InventoryRatesTab: React.FC = () => {
             >
               <span>{t.saveRates}</span>
             </button>
+          </div>
+        </form>
+        {ratesSavedMsg && (
+          <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{ratesSavedMsg}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Storefront Hero Banner & Shop Branding Customization */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+              <ImageIcon className="w-5 h-5 text-amber-600" />
+              Storefront Hero Banner ({activeTenant.name})
+            </h3>
+            <p className="text-xs text-slate-500">
+              Ideal image size: <strong className="text-slate-700">1200 × 400 px (3:1 Landscape)</strong> — mobile, tablet aur laptop par automatic responsive fit hota hai.
+            </p>
+          </div>
+          {bannerImage && (
+            <button
+              type="button"
+              onClick={() => setBannerImage('')}
+              className="text-xs font-semibold text-slate-600 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 px-3 py-1.5 rounded-xl border border-slate-200 flex items-center gap-1.5 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Default Gold Theme
+            </button>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveBanner} className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Banner Headline</label>
+              <input
+                type="text"
+                required
+                value={bannerHeadline}
+                onChange={(e) => setBannerHeadline(e.target.value)}
+                placeholder="e.g. Royal Bridal Gold Collection"
+                className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Top Offer Tagline</label>
+              <input
+                type="text"
+                value={bannerOffer}
+                onChange={(e) => setBannerOffer(e.target.value)}
+                placeholder="e.g. FLAT 25% OFF ON MAKING CHARGES"
+                className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Subtitle / Description</label>
+              <input
+                type="text"
+                value={bannerSubtitle}
+                onChange={(e) => setBannerSubtitle(e.target.value)}
+                placeholder="e.g. Exquisite BIS 916 Hallmarked Gold & Certified Diamonds"
+                className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
+
+            <DeviceImageUpload
+              value={bannerImage}
+              onChange={setBannerImage}
+              label="Banner Background Photo (1200 × 400 px recommended)"
+              maxDimension={1200}
+              aspectRatio="banner"
+            />
+          </div>
+
+          <div className="flex flex-col justify-between space-y-3">
+            <div>
+              <span className="block text-xs font-semibold text-slate-600 mb-1.5">Live Storefront Preview (Responsive 3:1)</span>
+              <div className="relative overflow-hidden rounded-2xl aspect-[3/1] min-h-[150px] flex items-center p-5 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-950 text-amber-50 border border-amber-600/40 shadow-md">
+                {sanitizeSafeUrl(bannerImage, { allowDataImage: true }) ? (
+                  <>
+                    <img
+                      src={sanitizeSafeUrl(bannerImage, { allowDataImage: true })}
+                      alt="Banner Preview"
+                      className="absolute inset-0 w-full h-full object-cover object-center"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-amber-950/70 to-amber-950/25" />
+                  </>
+                ) : (
+                  <div className="absolute right-0 bottom-0 opacity-15 translate-x-6 translate-y-6 pointer-events-none">
+                    <Sparkles className="w-36 h-36 text-amber-200" />
+                  </div>
+                )}
+                <div className="relative z-10 max-w-md space-y-1.5">
+                  {bannerOffer && (
+                    <span className="inline-block bg-amber-500/25 text-amber-200 text-[9px] font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider border border-amber-400/35">
+                      {bannerOffer}
+                    </span>
+                  )}
+                  <div className="text-lg sm:text-xl font-extrabold font-serif text-white leading-tight line-clamp-2">
+                    {bannerHeadline || 'Your Storefront Headline'}
+                  </div>
+                  {bannerSubtitle && (
+                    <p className="text-[11px] text-amber-100/90 line-clamp-2">{bannerSubtitle}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {bannerSavedMsg && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{bannerSavedMsg}</span>
+                </div>
+              )}
+              <button
+                type="submit"
+                className="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-3 px-4 rounded-xl text-xs font-bold shadow transition"
+              >
+                Save Storefront Banner for {activeTenant.name}
+              </button>
+            </div>
           </div>
         </form>
       </div>

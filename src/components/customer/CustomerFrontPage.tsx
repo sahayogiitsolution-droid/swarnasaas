@@ -8,7 +8,7 @@ import {
   Award, Search, Sparkles, MessageCircle, 
   ShoppingBag, ShieldAlert, Lock, ArrowRight, Phone, MapPin 
 } from 'lucide-react';
-import { sanitizeDigits } from '../../utils/securityGuard';
+import { sanitizeDigits, sanitizeSafeUrl } from '../../utils/securityGuard';
 
 export const CustomerFrontPage: React.FC = () => {
   const { 
@@ -104,7 +104,7 @@ export const CustomerFrontPage: React.FC = () => {
           {/* Logo & Name */}
           <div className="flex items-center gap-3 min-w-0">
             <img 
-              src={activeTenant.logo} 
+              src={sanitizeSafeUrl(activeTenant.logo, { allowDataImage: true })} 
               alt={activeTenant.name} 
               className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-500 shadow-md shrink-0"
             />
@@ -151,35 +151,56 @@ export const CustomerFrontPage: React.FC = () => {
       </div>
 
       {/* Hero Promotional Banner */}
-      <div className="max-w-7xl mx-auto px-4 mt-6">
-        <div className="bg-gradient-to-r from-amber-900 via-amber-800 to-amber-950 text-amber-50 rounded-3xl p-8 md:p-12 shadow-xl relative overflow-hidden border border-amber-600/40">
-          <div className="absolute right-0 bottom-0 opacity-15 translate-x-10 translate-y-10">
-            <Sparkles className="w-96 h-96 text-amber-200" />
-          </div>
-          <div className="max-w-2xl relative z-10 space-y-3">
-            <span className="inline-block bg-amber-500/20 text-amber-300 text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-widest border border-amber-400/30">
-              {activeTenant.bannerOffer}
-            </span>
-            <h2 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white font-serif">
-              {activeTenant.bannerHeadline}
-            </h2>
-            <p className="text-amber-200/90 text-sm md:text-base">
-              {activeTenant.bannerSubtitle}
-            </p>
-            <div className="pt-2 flex items-center gap-4">
-              <button 
-                onClick={() => {
-                  const el = document.getElementById('catalog-grid');
-                  el?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-6 py-3 rounded-xl font-extrabold text-sm shadow-lg transition"
-              >
-                Explore Collection
-              </button>
+      {(() => {
+        const safeBannerImg = sanitizeSafeUrl(activeTenant.bannerImage || '', { allowDataImage: true });
+        return (
+          <div className="max-w-7xl mx-auto px-4 mt-4 sm:mt-6">
+            <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl min-h-[190px] sm:min-h-[240px] md:min-h-[280px] lg:min-h-[320px] flex items-center p-5 sm:p-8 md:p-10 lg:p-12 shadow-xl border border-amber-600/40 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-950 text-amber-50">
+              {safeBannerImg ? (
+                <>
+                  <img
+                    src={safeBannerImg}
+                    alt={activeTenant.bannerHeadline || activeTenant.name}
+                    className="absolute inset-0 w-full h-full object-cover object-center"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-amber-950/70 to-amber-950/25" />
+                </>
+              ) : (
+                <div className="absolute right-0 bottom-0 opacity-15 translate-x-10 translate-y-10 pointer-events-none">
+                  <Sparkles className="w-52 h-52 sm:w-72 sm:h-72 lg:w-96 lg:h-96 text-amber-200" />
+                </div>
+              )}
+
+              <div className="max-w-2xl relative z-10 space-y-2 sm:space-y-3">
+                {activeTenant.bannerOffer && (
+                  <span className="inline-block bg-amber-500/20 backdrop-blur-sm text-amber-200 text-[10px] sm:text-xs font-extrabold px-2.5 sm:px-3 py-1 rounded-full uppercase tracking-wider sm:tracking-widest border border-amber-400/35">
+                    {activeTenant.bannerOffer}
+                  </span>
+                )}
+                <h2 className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight text-white font-serif leading-tight">
+                  {activeTenant.bannerHeadline}
+                </h2>
+                {activeTenant.bannerSubtitle && (
+                  <p className="text-amber-100/90 text-xs sm:text-sm md:text-base max-w-xl leading-relaxed">
+                    {activeTenant.bannerSubtitle}
+                  </p>
+                )}
+                <div className="pt-1 sm:pt-2 flex items-center gap-3">
+                  <button 
+                    onClick={() => {
+                      const el = document.getElementById('catalog-grid');
+                      el?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className="bg-amber-500 hover:bg-amber-400 text-slate-950 px-4 py-2 sm:px-6 sm:py-3 rounded-xl font-extrabold text-xs sm:text-sm shadow-lg transition"
+                  >
+                    Explore Collection
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Visual Category Tabs (Kisna Style) */}
       <div className="max-w-7xl mx-auto px-4 mt-8" id="catalog-grid">

@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS tenants (
   banner_headline TEXT NOT NULL,
   banner_subtitle TEXT NOT NULL,
   banner_offer TEXT NOT NULL,
+  banner_image TEXT,
   primary_color TEXT NOT NULL
 );
 

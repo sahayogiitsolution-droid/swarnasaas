@@ -19,6 +19,38 @@ export const jsonResponse = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
+let tenantSchemaVerified = false;
+
+const ensureTenantSchema = async (db: D1Database): Promise<void> => {
+  if (tenantSchemaVerified) return;
+  try {
+    await db.prepare('ALTER TABLE tenants ADD COLUMN banner_image TEXT').run();
+  } catch {
+    // Column already exists or table will be created separately
+  }
+  tenantSchemaVerified = true;
+};
+
+const sanitizeBannerUrl = (raw?: string | null): string | null => {
+  const val = String(raw || '').trim();
+  if (!val) return null;
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(val)) {
+    return val.slice(0, 1_500_000);
+  }
+  if (val.startsWith('/') && !val.startsWith('//')) {
+    return val.slice(0, 500);
+  }
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 1000);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
 const buildUpsertStatements = (db: D1Database, data: any): D1PreparedStatement[] => {
   const statements: D1PreparedStatement[] = [];
 
@@ -26,13 +58,13 @@ const buildUpsertStatements = (db: D1Database, data: any): D1PreparedStatement[]
     statements.push(
       db
         .prepare(
-          `INSERT OR REPLACE INTO tenants (id, name, owner_name, phone, whatsapp, city, state, gstin, hallmark_license, plan_tier, valid_till, status, logo, banner_headline, banner_subtitle, banner_offer, primary_color)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT OR REPLACE INTO tenants (id, name, owner_name, phone, whatsapp, city, state, gstin, hallmark_license, plan_tier, valid_till, status, logo, banner_headline, banner_subtitle, banner_offer, banner_image, primary_color)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           t.id, t.name, t.ownerName, t.phone, t.whatsapp, t.city, t.state,
           t.gstin, t.hallmarkLicense, t.planTier, t.validTill, t.status,
-          t.logo, t.bannerHeadline, t.bannerSubtitle, t.bannerOffer, t.primaryColor
+          t.logo, t.bannerHeadline, t.bannerSubtitle, t.bannerOffer, sanitizeBannerUrl(t.bannerImage), t.primaryColor
         )
     );
   }
@@ -238,7 +270,11 @@ const buildDeleteStatements = (
 
 const validateShopUpsertScope = (upserts: any, shopId: string): boolean => {
   if (!upserts || typeof upserts !== 'object') return true;
-  if (Array.isArray(upserts.tenants) && upserts.tenants.length > 0) return false;
+  if (Array.isArray(upserts.tenants)) {
+    for (const t of upserts.tenants) {
+      if (!t || t.id !== shopId) return false;
+    }
+  }
 
   const tenantScopedArrays = [
     upserts.products,
@@ -276,6 +312,7 @@ export const handleSyncGet = async (
   }
 
   try {
+    await ensureTenantSchema(db);
     const session: VerifiedSession | null = request
       ? await resolveSessionFromRequest(db, request)
       : null;
@@ -309,6 +346,7 @@ export const handleSyncGet = async (
       bannerHeadline: r.banner_headline,
       bannerSubtitle: r.banner_subtitle,
       bannerOffer: r.banner_offer,
+      bannerImage: r.banner_image || undefined,
       primaryColor: r.primary_color,
     }));
 
@@ -589,6 +627,7 @@ export const handleSyncPost = async (db: D1Database | undefined, request: Reques
   }
 
   try {
+    await ensureTenantSchema(db);
     let payload: any;
     try {
       payload = await request.json();
@@ -670,9 +709,38 @@ export const handleSyncPost = async (db: D1Database | undefined, request: Reques
         if (!validateShopUpsertScope(upserts, session.shopId)) {
           return jsonResponse({ configured: true, error: 'Forbidden: Cross-tenant write rejected.' }, 403);
         }
+
+        // Shops may only update their own storefront banner/branding fields, never subscription plan/status
+        const shopBrandingStatements: D1PreparedStatement[] = [];
+        if (Array.isArray(upserts.tenants)) {
+          for (const t of upserts.tenants) {
+            if (t?.id === session.shopId) {
+              shopBrandingStatements.push(
+                db
+                  .prepare(
+                    `UPDATE tenants
+                     SET banner_headline = ?, banner_subtitle = ?, banner_offer = ?, banner_image = ?, logo = ?, primary_color = ?
+                     WHERE id = ?`
+                  )
+                  .bind(
+                    String(t.bannerHeadline || '').slice(0, 160),
+                    String(t.bannerSubtitle || '').slice(0, 260),
+                    String(t.bannerOffer || '').slice(0, 140),
+                    sanitizeBannerUrl(t.bannerImage),
+                    sanitizeBannerUrl(t.logo) || String(t.logo || ''),
+                    String(t.primaryColor || '#b45309').slice(0, 32),
+                    session.shopId
+                  )
+              );
+            }
+          }
+        }
+        const upsertsWithoutTenants = { ...upserts, tenants: [] };
+
         statements = [
           ...buildDeleteStatements(db, deletes, session.shopId),
-          ...buildUpsertStatements(db, upserts),
+          ...shopBrandingStatements,
+          ...buildUpsertStatements(db, upsertsWithoutTenants),
         ];
       } else {
         // Super Admin full control

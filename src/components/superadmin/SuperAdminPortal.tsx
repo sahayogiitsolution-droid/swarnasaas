@@ -1048,16 +1048,52 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Push Live Storefront Offer */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Push Storefront Live Offer / Notice
-                </label>
-                <input
-                  type="text"
-                  value={controlTenant.bannerOffer}
-                  onChange={(e) => setControlTenant({ ...controlTenant, bannerOffer: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              {/* Push Live Storefront Banner & Offer */}
+              <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 space-y-3">
+                <div className="text-xs font-bold text-amber-900">
+                  Storefront Hero Banner & Image (1200 × 400 px • 3:1 Landscape)
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Banner Headline
+                  </label>
+                  <input
+                    type="text"
+                    value={controlTenant.bannerHeadline}
+                    onChange={(e) => setControlTenant({ ...controlTenant, bannerHeadline: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Banner Subtitle
+                  </label>
+                  <input
+                    type="text"
+                    value={controlTenant.bannerSubtitle}
+                    onChange={(e) => setControlTenant({ ...controlTenant, bannerSubtitle: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Live Offer / Notice Badge
+                  </label>
+                  <input
+                    type="text"
+                    value={controlTenant.bannerOffer}
+                    onChange={(e) => setControlTenant({ ...controlTenant, bannerOffer: e.target.value })}
+                    className="w-full px-3 py-2 border rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <DeviceImageUpload
+                  value={controlTenant.bannerImage || ''}
+                  onChange={(img) =>
+                    setControlTenant({ ...controlTenant, bannerImage: img || undefined })
+                  }
+                  label="Custom Banner Photo (optional — leave empty for gold theme)"
+                  maxDimension={1200}
+                  aspectRatio="banner"
                 />
               </div>
 
