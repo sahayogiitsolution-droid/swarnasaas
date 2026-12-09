@@ -6,7 +6,7 @@ import {
   CheckCircle2, PauseCircle, ArrowRight, ShieldCheck,
   MapPin, RotateCcw, LogOut, KeyRound, Eye, EyeOff,
   Copy, Check, SlidersHorizontal, Search, RefreshCw,
-  Trash2, Store, Lock, MessageCircle, X, Link2, ExternalLink
+  Trash2, Store, Lock, MessageCircle, X, Link2, ExternalLink, PackagePlus
 } from 'lucide-react';
 import { DeviceImageUpload } from '../common/DeviceImageUpload';
 import {
@@ -32,12 +32,15 @@ export const SuperAdminPortal: React.FC = () => {
     getTenantShareUrl,
     setMode,
     logoutAuth,
+    provisionTenantDemoData,
+    syncSwarnaDemoCatalogToAllTenants,
     resetDemoData,
     superAdminToken,
   } = useStore();
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [confirmResetDemo, setConfirmResetDemo] = useState(false);
+  const [demoSyncMsg, setDemoSyncMsg] = useState<string | null>(null);
 
   // Filter / Search state
   const [searchTerm, setSearchTerm] = useState('');
@@ -150,6 +153,7 @@ export const SuperAdminPortal: React.FC = () => {
     };
 
     setTenants((prev) => [newTenant, ...prev]);
+    provisionTenantDemoData(newTenant);
     setShowAddModal(false);
     setNewName('');
     setNewOwner('');
@@ -267,6 +271,22 @@ export const SuperAdminPortal: React.FC = () => {
             <Plus className="w-4 h-4" />
             Onboard Jewelry Shop
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              const added = syncSwarnaDemoCatalogToAllTenants();
+              setDemoSyncMsg(
+                added > 0
+                  ? `${added} Swarna Mahal demo products sabhi tenants mein add ho gaye!`
+                  : 'Sabhi tenants mein Swarna Mahal demo products pehle se maujood hain.'
+              );
+              window.setTimeout(() => setDemoSyncMsg(null), 4000);
+            }}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition"
+          >
+            <PackagePlus className="w-4 h-4" />
+            Sync Demo Products (All)
+          </button>
           {!confirmResetDemo ? (
             <button
               onClick={() => setConfirmResetDemo(true)}
@@ -304,6 +324,13 @@ export const SuperAdminPortal: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {demoSyncMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{demoSyncMsg}</span>
+        </div>
+      )}
 
       {/* SaaS Dashboard Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">

@@ -6,7 +6,9 @@ import {
 import { 
   INITIAL_TENANTS, INITIAL_BULLION_RATES, INITIAL_PRODUCTS, 
   INITIAL_KARIGARS, INITIAL_KITTY_MEMBERS, INITIAL_KHATA, 
-  INITIAL_GIRVI, INITIAL_LEADS, INITIAL_ERP_CONFIG 
+  INITIAL_GIRVI, INITIAL_LEADS, INITIAL_ERP_CONFIG,
+  DEFAULT_TENANT_CATEGORIES, createDefaultBullionRates, createDefaultErpConfig,
+  getTenantSkuPrefix, buildSwarnaDemoProductsForTenant
 } from '../initialData';
 import { Language } from '../i18n';
 import { computeSyncDelta, SyncSnapshot } from '../utils/d1SyncDiff';
@@ -95,6 +97,8 @@ interface StoreContextType {
   removeFromCustomerBag: (productId: string) => void;
   clearCustomerBag: () => void;
   
+  provisionTenantDemoData: (tenant: Tenant) => void;
+  syncSwarnaDemoCatalogToAllTenants: () => number;
   resetDemoData: () => void;
 }
 
@@ -312,12 +316,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             onlineLeads: Array.isArray(d.onlineLeads) ? d.onlineLeads : onlineLeads,
             erpConfig: d.erpConfig || erpConfig,
           };
+          const mergedProducts = (() => {
+            const result = [...hydratedSnapshot.products];
+            for (const t of hydratedSnapshot.tenants) {
+              const existingForTenant = result.filter((p) => p.tenantId === t.id);
+              const demoItems = buildSwarnaDemoProductsForTenant(t);
+              for (const demo of demoItems) {
+                if (!existingForTenant.some((p) => p.id === demo.id || p.huid === demo.huid)) {
+                  result.push(demo);
+                }
+              }
+            }
+            return result;
+          })();
+
+          const mergedRates = { ...hydratedSnapshot.bullionRates };
+          const mergedCategories = { ...hydratedSnapshot.tenantCategories };
+          const mergedErpConfig = { ...hydratedSnapshot.erpConfig };
+          for (const t of hydratedSnapshot.tenants) {
+            if (!mergedRates[t.id]) mergedRates[t.id] = createDefaultBullionRates();
+            if (!mergedCategories[t.id]) mergedCategories[t.id] = [...DEFAULT_TENANT_CATEGORIES];
+            if (!mergedErpConfig[t.id]) mergedErpConfig[t.id] = createDefaultErpConfig(t.id, `${getTenantSkuPrefix(t.name, t.id)}/26-27/`);
+          }
+
           lastSyncedSnapshotRef.current = hydratedSnapshot;
 
           setTenants(hydratedSnapshot.tenants);
-          setBullionRates(hydratedSnapshot.bullionRates);
-          setTenantCategories(hydratedSnapshot.tenantCategories);
-          setProducts(hydratedSnapshot.products);
+          setBullionRates(mergedRates);
+          setTenantCategories(mergedCategories);
+          setProducts(mergedProducts);
           setInvoices(hydratedSnapshot.invoices);
           setKarigars(hydratedSnapshot.karigars);
           setKarigarTransactions(hydratedSnapshot.karigarTransactions);
@@ -325,7 +352,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setKhataEntries(hydratedSnapshot.khataEntries);
           setGirviLoans(hydratedSnapshot.girviLoans);
           setOnlineLeads(hydratedSnapshot.onlineLeads);
-          setErpConfig(hydratedSnapshot.erpConfig);
+          setErpConfig(mergedErpConfig);
         } else {
           // Empty D1 database: seed initial state once
           const initialSnapshot: SyncSnapshot = {
@@ -364,6 +391,48 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       active = false;
     };
   }, []);
+
+  // Ensure localStorage-only preview also receives missing Swarna Mahal demo products once
+  useEffect(() => {
+    if (localStorage.getItem('swarna_all_tenants_demo_v2') === 'done') return;
+    setProducts((prev) => {
+      const next = [...prev];
+      let added = false;
+      for (const t of tenants) {
+        const existingForTenant = next.filter((p) => p.tenantId === t.id);
+        for (const demo of buildSwarnaDemoProductsForTenant(t)) {
+          if (!existingForTenant.some((p) => p.id === demo.id || p.huid === demo.huid)) {
+            next.push(demo);
+            added = true;
+          }
+        }
+      }
+      return added ? next : prev;
+    });
+    setBullionRates((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const t of tenants) {
+        if (!next[t.id]) {
+          next[t.id] = createDefaultBullionRates();
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setTenantCategories((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const t of tenants) {
+        if (!next[t.id]) {
+          next[t.id] = [...DEFAULT_TENANT_CATEGORIES];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    localStorage.setItem('swarna_all_tenants_demo_v2', 'done');
+  }, [tenants]);
 
   const matchedUrlTenant = urlShopParam ? findTenantByParam(tenants, urlShopParam) : undefined;
   const lockedTenantId = matchedUrlTenant ? matchedUrlTenant.id : null;
@@ -686,6 +755,66 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCustomerBag([]);
   };
 
+  const provisionTenantDemoData = (tenant: Tenant) => {
+    const demoProducts = buildSwarnaDemoProductsForTenant(tenant);
+    setProducts((prev) => {
+      const existing = prev.filter((p) => p.tenantId === tenant.id);
+      const additions = demoProducts.filter(
+        (demo) => !existing.some((p) => p.id === demo.id || p.huid === demo.huid)
+      );
+      return additions.length > 0 ? [...additions, ...prev] : prev;
+    });
+    setBullionRates((prev) =>
+      prev[tenant.id] ? prev : { ...prev, [tenant.id]: createDefaultBullionRates() }
+    );
+    setTenantCategories((prev) =>
+      prev[tenant.id] ? prev : { ...prev, [tenant.id]: [...DEFAULT_TENANT_CATEGORIES] }
+    );
+    setErpConfig((prev) =>
+      prev[tenant.id]
+        ? prev
+        : {
+            ...prev,
+            [tenant.id]: createDefaultErpConfig(
+              tenant.id,
+              `${getTenantSkuPrefix(tenant.name, tenant.id)}/26-27/`
+            ),
+          }
+    );
+  };
+
+  const syncSwarnaDemoCatalogToAllTenants = (): number => {
+    let addedCount = 0;
+    const nextProducts = [...products];
+    const nextRates = { ...bullionRates };
+    const nextCats = { ...tenantCategories };
+    const nextErp = { ...erpConfig };
+
+    for (const t of tenants) {
+      const existing = nextProducts.filter((p) => p.tenantId === t.id);
+      for (const demo of buildSwarnaDemoProductsForTenant(t)) {
+        if (!existing.some((p) => p.id === demo.id || p.huid === demo.huid)) {
+          nextProducts.push(demo);
+          addedCount += 1;
+        }
+      }
+      if (!nextRates[t.id]) nextRates[t.id] = createDefaultBullionRates();
+      if (!nextCats[t.id]) nextCats[t.id] = [...DEFAULT_TENANT_CATEGORIES];
+      if (!nextErp[t.id]) {
+        nextErp[t.id] = createDefaultErpConfig(
+          t.id,
+          `${getTenantSkuPrefix(t.name, t.id)}/26-27/`
+        );
+      }
+    }
+
+    if (addedCount > 0) setProducts(nextProducts);
+    setBullionRates(nextRates);
+    setTenantCategories(nextCats);
+    setErpConfig(nextErp);
+    return addedCount;
+  };
+
   const resetDemoData = async () => {
     localStorage.clear();
     const defaultCats = {
@@ -834,7 +963,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       onlineLeads, addOnlineLead, updateLeadStatus,
       erpConfig, updateErpConfig,
       customerBag, addToCustomerBag, removeFromCustomerBag, clearCustomerBag,
-      resetDemoData
+      provisionTenantDemoData, syncSwarnaDemoCatalogToAllTenants, resetDemoData
     }}>
       {children}
     </StoreContext.Provider>
