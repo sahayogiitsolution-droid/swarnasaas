@@ -3,6 +3,7 @@ import { Product, BullionRates } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { translations } from '../../i18n';
 import { X, ShieldCheck, Award, MessageCircle, ShoppingBag, Tag, Scale } from 'lucide-react';
+import { sanitizeDigits } from '../../utils/securityGuard';
 
 interface Props {
   product: Product;
@@ -130,7 +131,7 @@ export const ProductZoomLightbox: React.FC<Props> = ({ product, rates, onClose, 
             {/* Action Buttons */}
             <div className="grid grid-cols-2 gap-3 pt-4 border-t border-slate-100">
               <a
-                href={`https://wa.me/${activeTenant.whatsapp}?text=${whatsappMessage}`}
+                href={`https://wa.me/${sanitizeDigits(activeTenant.whatsapp)}?text=${whatsappMessage}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="bg-emerald-600 hover:bg-emerald-700 text-white py-3 px-4 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 shadow-md transition"

@@ -13,6 +13,7 @@ import {
 import { Language } from '../i18n';
 import { computeSyncDelta, SyncSnapshot } from '../utils/d1SyncDiff';
 import { logoutServerSession } from '../utils/authClient';
+import { registerTamperListener, sanitizeSafeUrl } from '../utils/securityGuard';
 
 interface CustomerBagItem {
   product: Product;
@@ -29,7 +30,7 @@ interface StoreContextType {
   loginInitialTab: 'staff' | 'super_admin';
   openAdminLogin: (tab?: 'staff' | 'super_admin') => void;
   closeAdminLogin: () => void;
-  authenticateShopStaff: (tenantId: string) => void;
+  authenticateShopStaff: (tenantId: string, token?: string) => void;
   authenticateSuperAdmin: (token?: string) => void;
   logoutAuth: () => void;
   activeTenantId: string;
@@ -153,8 +154,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [authenticatedShopId, setAuthenticatedShopId] = useState<string | null>(null);
   const [isSuperAdminAuthenticated, setIsSuperAdminAuthenticated] = useState<boolean>(false);
   const [superAdminToken, setSuperAdminToken] = useState<string | null>(null);
+  const [shopToken, setShopToken] = useState<string | null>(null);
   const [showAdminLoginModal, setShowAdminLoginModal] = useState<boolean>(false);
   const [loginInitialTab, setLoginInitialTab] = useState<'staff' | 'super_admin'>('staff');
+
+  const activeAuthToken = superAdminToken || shopToken;
 
   const [activeTenantId, setActiveTenantIdState] = useState<string>(() => {
     return localStorage.getItem('swarna_active_tenant') || 'tenant-1';
@@ -288,108 +292,121 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const d1ReadyRef = useRef<boolean>(false);
   const lastSyncedSnapshotRef = useRef<SyncSnapshot | null>(null);
 
-  // Hydrate from Cloudflare D1 when deployed on Cloudflare Pages + D1 (/api/sync)
-  useEffect(() => {
-    let active = true;
-    const hydrateFromD1 = async () => {
-      try {
-        const res = await fetch('/api/sync', { headers: { Accept: 'application/json' } });
-        const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.includes('application/json')) return;
-        const json = await res.json();
-        if (!active || !json?.configured) return;
+  // Hydrate from Cloudflare D1 when deployed on Cloudflare Workers + D1 (/api/sync)
+  const syncFromD1 = async (tokenOverride?: string | null, markHydrationDone = false) => {
+    try {
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      const effectiveToken = tokenOverride !== undefined ? tokenOverride : activeAuthToken;
+      if (effectiveToken) {
+        headers.Authorization = `Bearer ${effectiveToken}`;
+      }
+      const res = await fetch('/api/sync', { headers });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) return;
+      const json = await res.json();
+      if (!json?.configured) return;
 
-        d1AvailableRef.current = true;
-        if (json.hasData && json.data) {
-          const d = json.data;
-          const hydratedSnapshot: SyncSnapshot = {
-            tenants: Array.isArray(d.tenants) && d.tenants.length > 0 ? d.tenants : tenants,
-            bullionRates: d.bullionRates || bullionRates,
-            tenantCategories: d.tenantCategories || tenantCategories,
-            products: Array.isArray(d.products) ? d.products : products,
-            invoices: Array.isArray(d.invoices) ? d.invoices : invoices,
-            karigars: Array.isArray(d.karigars) ? d.karigars : karigars,
-            karigarTransactions: Array.isArray(d.karigarTransactions) ? d.karigarTransactions : karigarTransactions,
-            kittyMembers: Array.isArray(d.kittyMembers) ? d.kittyMembers : kittyMembers,
-            khataEntries: Array.isArray(d.khataEntries) ? d.khataEntries : khataEntries,
-            girviLoans: Array.isArray(d.girviLoans) ? d.girviLoans : girviLoans,
-            onlineLeads: Array.isArray(d.onlineLeads) ? d.onlineLeads : onlineLeads,
-            erpConfig: d.erpConfig || erpConfig,
-          };
-          const mergedProducts = (() => {
-            const result = [...hydratedSnapshot.products];
-            for (const t of hydratedSnapshot.tenants) {
-              const existingForTenant = result.filter((p) => p.tenantId === t.id);
-              const demoItems = buildSwarnaDemoProductsForTenant(t);
-              for (const demo of demoItems) {
-                if (!existingForTenant.some((p) => p.id === demo.id || p.huid === demo.huid)) {
-                  result.push(demo);
-                }
+      d1AvailableRef.current = true;
+      if (json.hasData && json.data) {
+        const d = json.data;
+        const isSuperScope = json.scope === 'super_admin';
+        const isShopScope = json.scope === 'shop';
+        const hydratedSnapshot: SyncSnapshot = {
+          tenants: Array.isArray(d.tenants) && d.tenants.length > 0 ? d.tenants : tenants,
+          bullionRates: d.bullionRates || bullionRates,
+          tenantCategories: d.tenantCategories || tenantCategories,
+          products: Array.isArray(d.products) ? d.products : products,
+          invoices: Array.isArray(d.invoices) ? d.invoices : [],
+          karigars: Array.isArray(d.karigars) ? d.karigars : [],
+          karigarTransactions: Array.isArray(d.karigarTransactions) ? d.karigarTransactions : [],
+          kittyMembers: Array.isArray(d.kittyMembers) ? d.kittyMembers : [],
+          khataEntries: Array.isArray(d.khataEntries) ? d.khataEntries : [],
+          girviLoans: Array.isArray(d.girviLoans) ? d.girviLoans : [],
+          onlineLeads: Array.isArray(d.onlineLeads) ? d.onlineLeads : [],
+          erpConfig: d.erpConfig || {},
+        };
+        const mergedProducts = (() => {
+          const result = [...hydratedSnapshot.products];
+          for (const t of hydratedSnapshot.tenants) {
+            const existingForTenant = result.filter((p) => p.tenantId === t.id);
+            const demoItems = buildSwarnaDemoProductsForTenant(t);
+            for (const demo of demoItems) {
+              if (!existingForTenant.some((p) => p.id === demo.id || p.huid === demo.huid)) {
+                result.push(demo);
               }
             }
-            return result;
-          })();
-
-          const mergedRates = { ...hydratedSnapshot.bullionRates };
-          const mergedCategories = { ...hydratedSnapshot.tenantCategories };
-          const mergedErpConfig = { ...hydratedSnapshot.erpConfig };
-          for (const t of hydratedSnapshot.tenants) {
-            if (!mergedRates[t.id]) mergedRates[t.id] = createDefaultBullionRates();
-            if (!mergedCategories[t.id]) mergedCategories[t.id] = [...DEFAULT_TENANT_CATEGORIES];
-            if (!mergedErpConfig[t.id]) mergedErpConfig[t.id] = createDefaultErpConfig(t.id, `${getTenantSkuPrefix(t.name, t.id)}/26-27/`);
           }
+          return result;
+        })();
 
-          lastSyncedSnapshotRef.current = hydratedSnapshot;
-
-          setTenants(hydratedSnapshot.tenants);
-          setBullionRates(mergedRates);
-          setTenantCategories(mergedCategories);
-          setProducts(mergedProducts);
-          setInvoices(hydratedSnapshot.invoices);
-          setKarigars(hydratedSnapshot.karigars);
-          setKarigarTransactions(hydratedSnapshot.karigarTransactions);
-          setKittyMembers(hydratedSnapshot.kittyMembers);
-          setKhataEntries(hydratedSnapshot.khataEntries);
-          setGirviLoans(hydratedSnapshot.girviLoans);
-          setOnlineLeads(hydratedSnapshot.onlineLeads);
-          setErpConfig(mergedErpConfig);
-        } else {
-          // Empty D1 database: seed initial state once
-          const initialSnapshot: SyncSnapshot = {
-            tenants,
-            bullionRates,
-            tenantCategories,
-            products,
-            invoices,
-            karigars,
-            karigarTransactions,
-            kittyMembers,
-            khataEntries,
-            girviLoans,
-            onlineLeads,
-            erpConfig,
-          };
-          const seedRes = await fetch('/api/sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ mode: 'seed', data: initialSnapshot })
-          });
-          if (seedRes.ok) {
-            lastSyncedSnapshotRef.current = initialSnapshot;
+        const mergedRates = { ...hydratedSnapshot.bullionRates };
+        const mergedCategories = { ...hydratedSnapshot.tenantCategories };
+        const mergedErpConfig = { ...hydratedSnapshot.erpConfig };
+        for (const t of hydratedSnapshot.tenants) {
+          if (!mergedRates[t.id]) mergedRates[t.id] = createDefaultBullionRates();
+          if (!mergedCategories[t.id]) mergedCategories[t.id] = [...DEFAULT_TENANT_CATEGORIES];
+          if ((isSuperScope || isShopScope) && !mergedErpConfig[t.id]) {
+            mergedErpConfig[t.id] = createDefaultErpConfig(t.id, `${getTenantSkuPrefix(t.name, t.id)}/26-27/`);
           }
         }
-        d1ReadyRef.current = true;
-      } catch {
-        // Local preview without Cloudflare Worker binding uses localStorage seamlessly
-      } finally {
-        if (active) setD1HydrationDone(true);
-      }
-    };
 
-    hydrateFromD1();
-    return () => {
-      active = false;
-    };
+        const mergedSnapshot: SyncSnapshot = {
+          ...hydratedSnapshot,
+          bullionRates: mergedRates,
+          tenantCategories: mergedCategories,
+          products: mergedProducts,
+          erpConfig: mergedErpConfig,
+        };
+
+        lastSyncedSnapshotRef.current = isSuperScope ? hydratedSnapshot : mergedSnapshot;
+
+        setTenants(hydratedSnapshot.tenants);
+        setBullionRates(mergedRates);
+        setTenantCategories(mergedCategories);
+        setProducts(mergedProducts);
+        setInvoices(hydratedSnapshot.invoices);
+        setKarigars(hydratedSnapshot.karigars);
+        setKarigarTransactions(hydratedSnapshot.karigarTransactions);
+        setKittyMembers(hydratedSnapshot.kittyMembers);
+        setKhataEntries(hydratedSnapshot.khataEntries);
+        setGirviLoans(hydratedSnapshot.girviLoans);
+        setOnlineLeads(hydratedSnapshot.onlineLeads);
+        setErpConfig(mergedErpConfig);
+      } else {
+        // Empty D1 database: seed initial state once
+        const initialSnapshot: SyncSnapshot = {
+          tenants,
+          bullionRates,
+          tenantCategories,
+          products,
+          invoices,
+          karigars,
+          karigarTransactions,
+          kittyMembers,
+          khataEntries,
+          girviLoans,
+          onlineLeads,
+          erpConfig,
+        };
+        const seedRes = await fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'seed', data: initialSnapshot })
+        });
+        if (seedRes.ok) {
+          lastSyncedSnapshotRef.current = initialSnapshot;
+        }
+      }
+      d1ReadyRef.current = true;
+    } catch {
+      // Local preview without Cloudflare Worker binding uses localStorage seamlessly
+    } finally {
+      if (markHydrationDone) setD1HydrationDone(true);
+    }
+  };
+
+  useEffect(() => {
+    void syncFromD1(null, true);
   }, []);
 
   // Ensure localStorage-only preview also receives missing Swarna Mahal demo products once
@@ -453,13 +470,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const setPublicBaseUrl = (url: string) => {
     const cleaned = url.trim().replace(/\/+$/, '');
+    if (/^(javascript|data|vbscript):/i.test(cleaned)) {
+      return;
+    }
     const finalUrl = cleaned || DEFAULT_CLOUDFLARE_URL;
     setPublicBaseUrlState(finalUrl);
     localStorage.setItem('swarna_public_base_url', finalUrl);
   };
 
   const getTenantShareUrl = (tenantId: string) => {
-    const cleanBase = (publicBaseUrl || DEFAULT_CLOUDFLARE_URL).replace(/\/+$/, '');
+    const safeUrl = sanitizeSafeUrl(publicBaseUrl);
+    const cleanBase = (safeUrl && /^https?:\/\//i.test(safeUrl) ? safeUrl : DEFAULT_CLOUDFLARE_URL).replace(/\/+$/, '');
     return `${cleanBase}/?shop=${encodeURIComponent(tenantId)}`;
   };
 
@@ -509,9 +530,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const timer = window.setTimeout(async () => {
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (activeAuthToken) {
+          headers.Authorization = `Bearer ${activeAuthToken}`;
+        }
         const res = await fetch('/api/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(payload),
         });
         if (res.ok) {
@@ -523,7 +548,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [isOnline, tenants, bullionRates, tenantCategories, products, invoices, karigars, karigarTransactions, kittyMembers, khataEntries, girviLoans, onlineLeads, erpConfig]);
+  }, [isOnline, activeAuthToken, tenants, bullionRates, tenantCategories, products, invoices, karigars, karigarTransactions, kittyMembers, khataEntries, girviLoans, onlineLeads, erpConfig]);
 
   const activeTenant = tenants.find(t => t.id === activeTenantId) || tenants[0];
 
@@ -824,9 +849,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     if (d1AvailableRef.current) {
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (activeAuthToken) {
+          headers.Authorization = `Bearer ${activeAuthToken}`;
+        }
         await fetch('/api/sync', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             mode: 'replace',
             data: {
@@ -873,11 +902,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setShowAdminLoginModal(false);
   };
 
-  const authenticateShopStaff = (tenantId: string) => {
+  const authenticateShopStaff = (tenantId: string, token?: string) => {
     setActiveTenantId(tenantId);
     setAuthenticatedShopId(tenantId);
+    setShopToken(token || null);
     setShowAdminLoginModal(false);
     setModeState('shop_erp');
+    if (token) {
+      void syncFromD1(token);
+    }
   };
 
   const authenticateSuperAdmin = (token?: string) => {
@@ -885,15 +918,66 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSuperAdminToken(token || null);
     setShowAdminLoginModal(false);
     setModeState('super_admin');
+    if (token) {
+      void syncFromD1(token);
+    }
   };
 
   const logoutAuth = () => {
     void logoutServerSession(superAdminToken);
+    void logoutServerSession(shopToken);
     setAuthenticatedShopId(null);
     setIsSuperAdminAuthenticated(false);
     setSuperAdminToken(null);
+    setShopToken(null);
     setModeState('customer_front');
+
+    if (d1AvailableRef.current) {
+      [
+        'swarna_invoices',
+        'swarna_karigars',
+        'swarna_karigar_tx',
+        'swarna_kitty',
+        'swarna_khata',
+        'swarna_girvi',
+        'swarna_leads',
+        'swarna_erp_config',
+      ].forEach((k) => localStorage.removeItem(k));
+
+      lastSyncedSnapshotRef.current = {
+        tenants,
+        bullionRates,
+        tenantCategories,
+        products,
+        invoices: [],
+        karigars: [],
+        karigarTransactions: [],
+        kittyMembers: [],
+        khataEntries: [],
+        girviLoans: [],
+        onlineLeads: [],
+        erpConfig: {},
+      };
+      setInvoices([]);
+      setKarigars([]);
+      setKarigarTransactions([]);
+      setKittyMembers([]);
+      setKhataEntries([]);
+      setGirviLoans([]);
+      setOnlineLeads([]);
+      setErpConfig({});
+      void syncFromD1(null);
+    }
   };
+
+  const logoutRef = useRef(logoutAuth);
+  logoutRef.current = logoutAuth;
+
+  useEffect(() => {
+    return registerTamperListener(() => {
+      logoutRef.current();
+    });
+  }, []);
 
   const updateTenant = (updated: Tenant) => {
     setTenants((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));

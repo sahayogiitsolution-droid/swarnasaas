@@ -75,6 +75,12 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      sourcemap: false,
+      minify: true,
+      cssMinify: true,
+      reportCompressedSize: false,
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -102,7 +102,7 @@ export const AdminLoginModal: React.FC = () => {
       if (tab === 'super_admin') {
         authenticateSuperAdmin(res.token);
       } else {
-        authenticateShopStaff(selectedShopId);
+        authenticateShopStaff(selectedShopId, res.token);
       }
       return;
     }
@@ -118,7 +118,7 @@ export const AdminLoginModal: React.FC = () => {
     if (tab === 'super_admin') {
       authenticateSuperAdmin(res.token);
     } else {
-      authenticateShopStaff(selectedShopId);
+      authenticateShopStaff(selectedShopId, res.token);
     }
   };
 

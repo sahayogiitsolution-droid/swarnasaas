@@ -8,6 +8,7 @@ import {
   Award, Search, Sparkles, MessageCircle, 
   ShoppingBag, ShieldAlert, Lock, ArrowRight, Phone, MapPin 
 } from 'lucide-react';
+import { sanitizeDigits } from '../../utils/securityGuard';
 
 export const CustomerFrontPage: React.FC = () => {
   const { 
@@ -269,7 +270,7 @@ export const CustomerFrontPage: React.FC = () => {
               const mc = product.makingChargeType === 'percent' ? (goldVal * product.makingChargeValue)/100 : product.netWeight * product.makingChargeValue;
               const approxTotal = Math.round((goldVal + mc + product.stoneCharges) * 1.03);
 
-              const whatsappUrl = `https://wa.me/${activeTenant.whatsapp}?text=` + encodeURIComponent(
+              const whatsappUrl = `https://wa.me/${sanitizeDigits(activeTenant.whatsapp)}?text=` + encodeURIComponent(
                 `Hello *${activeTenant.name}*,\nI am inquiring about *${product.purity} ${product.category}* (SKU: ${product.sku}, HUID: ${product.huid}) priced at approx ₹${approxTotal.toLocaleString('en-IN')}. Please share details.`
               );
 

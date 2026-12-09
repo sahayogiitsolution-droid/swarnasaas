@@ -1,4 +1,6 @@
-// Shared Cloudflare D1 Delta Sync Handler for both Cloudflare Workers & Pages Functions
+// Shared Cloudflare D1 Delta Sync Handler with Server-Side Role & Tenant Access Control
+
+import { resolveSessionFromRequest, VerifiedSession } from './authHandler';
 
 export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
@@ -195,53 +197,102 @@ const DELETE_TABLE_SQL: Record<string, string> = {
   erpConfig: 'DELETE FROM erp_configs WHERE tenant_id = ?',
 };
 
-const buildDeleteStatements = (db: D1Database, deletes: Record<string, string[]>): D1PreparedStatement[] => {
+const SCOPED_SHOP_DELETE_SQL: Record<string, string> = {
+  bullionRates: 'DELETE FROM bullion_rates WHERE tenant_id = ? AND tenant_id = ?',
+  tenantCategories: 'DELETE FROM tenant_categories WHERE tenant_id = ? AND tenant_id = ?',
+  products: 'DELETE FROM products WHERE id = ? AND tenant_id = ?',
+  invoices: 'DELETE FROM invoices WHERE id = ? AND tenant_id = ?',
+  karigars: 'DELETE FROM karigars WHERE id = ? AND tenant_id = ?',
+  karigarTransactions: 'DELETE FROM karigar_transactions WHERE id = ? AND tenant_id = ?',
+  kittyMembers: 'DELETE FROM kitty_members WHERE id = ? AND tenant_id = ?',
+  khataEntries: 'DELETE FROM khata_entries WHERE id = ? AND tenant_id = ?',
+  girviLoans: 'DELETE FROM girvi_loans WHERE id = ? AND tenant_id = ?',
+  onlineLeads: 'DELETE FROM online_leads WHERE id = ? AND tenant_id = ?',
+  erpConfig: 'DELETE FROM erp_configs WHERE tenant_id = ? AND tenant_id = ?',
+};
+
+const buildDeleteStatements = (
+  db: D1Database,
+  deletes: Record<string, string[]>,
+  scopedShopId?: string | null
+): D1PreparedStatement[] => {
   const statements: D1PreparedStatement[] = [];
   for (const [key, ids] of Object.entries(deletes || {})) {
-    const sql = DELETE_TABLE_SQL[key];
-    if (!sql || !Array.isArray(ids)) continue;
-    for (const id of ids) {
-      statements.push(db.prepare(sql).bind(id));
+    if (!Array.isArray(ids)) continue;
+    if (scopedShopId) {
+      const sql = SCOPED_SHOP_DELETE_SQL[key];
+      if (!sql) continue;
+      for (const id of ids) {
+        statements.push(db.prepare(sql).bind(id, scopedShopId));
+      }
+    } else {
+      const sql = DELETE_TABLE_SQL[key];
+      if (!sql) continue;
+      for (const id of ids) {
+        statements.push(db.prepare(sql).bind(id));
+      }
     }
   }
   return statements;
 };
 
-export const handleSyncGet = async (db?: D1Database): Promise<Response> => {
+const validateShopUpsertScope = (upserts: any, shopId: string): boolean => {
+  if (!upserts || typeof upserts !== 'object') return true;
+  if (Array.isArray(upserts.tenants) && upserts.tenants.length > 0) return false;
+
+  const tenantScopedArrays = [
+    upserts.products,
+    upserts.invoices,
+    upserts.karigars,
+    upserts.karigarTransactions,
+    upserts.kittyMembers,
+    upserts.khataEntries,
+    upserts.girviLoans,
+    upserts.onlineLeads,
+  ];
+  for (const arr of tenantScopedArrays) {
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      if (!item || item.tenantId !== shopId) return false;
+    }
+  }
+
+  const keyedMaps = [upserts.bullionRates, upserts.tenantCategories, upserts.erpConfig];
+  for (const mp of keyedMaps) {
+    if (!mp || typeof mp !== 'object') continue;
+    for (const key of Object.keys(mp)) {
+      if (key !== shopId) return false;
+    }
+  }
+  return true;
+};
+
+export const handleSyncGet = async (
+  db?: D1Database,
+  request?: Request
+): Promise<Response> => {
   if (!db) {
     return jsonResponse({ configured: false, hasData: false }, 200);
   }
 
   try {
-    const [
-      tenantsRes,
-      ratesRes,
-      catsRes,
-      productsRes,
-      invoicesRes,
-      karigarsRes,
-      karigarTxRes,
-      kittyRes,
-      khataRes,
-      girviRes,
-      leadsRes,
-      erpRes,
-    ] = await Promise.all([
+    const session: VerifiedSession | null = request
+      ? await resolveSessionFromRequest(db, request)
+      : null;
+
+    const urlShop = request
+      ? new URL(request.url).searchParams.get('shop')?.trim() || null
+      : null;
+
+    // Fetch public storefront tables first
+    const [tenantsRes, ratesRes, catsRes, productsRes] = await Promise.all([
       db.prepare('SELECT * FROM tenants').all<any>(),
       db.prepare('SELECT * FROM bullion_rates').all<any>(),
       db.prepare('SELECT * FROM tenant_categories').all<any>(),
       db.prepare('SELECT * FROM products').all<any>(),
-      db.prepare('SELECT * FROM invoices').all<any>(),
-      db.prepare('SELECT * FROM karigars').all<any>(),
-      db.prepare('SELECT * FROM karigar_transactions').all<any>(),
-      db.prepare('SELECT * FROM kitty_members').all<any>(),
-      db.prepare('SELECT * FROM khata_entries').all<any>(),
-      db.prepare('SELECT * FROM girvi_loans').all<any>(),
-      db.prepare('SELECT * FROM online_leads').all<any>(),
-      db.prepare('SELECT * FROM erp_configs').all<any>(),
     ]);
 
-    const tenants = tenantsRes.results.map((r) => ({
+    const allTenants = tenantsRes.results.map((r) => ({
       id: r.id,
       name: r.name,
       ownerName: r.owner_name,
@@ -261,48 +312,125 @@ export const handleSyncGet = async (db?: D1Database): Promise<Response> => {
       primaryColor: r.primary_color,
     }));
 
-    if (tenants.length === 0) {
+    if (allTenants.length === 0) {
       return jsonResponse({ configured: true, hasData: false });
     }
 
+    const filterTenantId = session?.shopId
+      ? session.shopId
+      : !session?.isSuperAdmin && urlShop
+      ? allTenants.find((t) => t.id.toLowerCase() === urlShop.toLowerCase())?.id || null
+      : null;
+
+    const tenants = filterTenantId
+      ? allTenants.filter((t) => t.id === filterTenantId)
+      : allTenants;
+
     const bullionRates: Record<string, any> = {};
     ratesRes.results.forEach((r) => {
-      bullionRates[r.tenant_id] = {
-        gold24k: r.gold_24k,
-        gold22k: r.gold_22k,
-        gold18k: r.gold_18k,
-        gold9kt: r.gold_9kt,
-        silver999: r.silver_999,
-        updatedAt: r.updated_at,
-      };
+      if (!filterTenantId || r.tenant_id === filterTenantId) {
+        bullionRates[r.tenant_id] = {
+          gold24k: r.gold_24k,
+          gold22k: r.gold_22k,
+          gold18k: r.gold_18k,
+          gold9kt: r.gold_9kt,
+          silver999: r.silver_999,
+          updatedAt: r.updated_at,
+        };
+      }
     });
 
     const tenantCategories: Record<string, string[]> = {};
     catsRes.results.forEach((r) => {
-      tenantCategories[r.tenant_id] = JSON.parse(r.categories_json || '[]');
+      if (!filterTenantId || r.tenant_id === filterTenantId) {
+        tenantCategories[r.tenant_id] = JSON.parse(r.categories_json || '[]');
+      }
     });
 
-    const products = productsRes.results.map((r) => ({
-      id: r.id,
-      tenantId: r.tenant_id,
-      sku: r.sku,
-      barcode: r.barcode,
-      huid: r.huid,
-      hsn: r.hsn,
-      category: r.category,
-      purity: r.purity,
-      grossWeight: r.gross_weight,
-      stoneWeight: r.stone_weight,
-      netWeight: r.net_weight,
-      wastagePercent: r.wastage_percent,
-      makingChargeType: r.making_charge_type,
-      makingChargeValue: r.making_charge_value,
-      stoneCharges: r.stone_charges,
-      stockQty: r.stock_qty,
-      reorderAlert: r.reorder_alert,
-      location: r.location,
-      imageUrl: r.image_url,
-    }));
+    const products = productsRes.results
+      .filter((r) => !filterTenantId || r.tenant_id === filterTenantId)
+      .map((r) => ({
+        id: r.id,
+        tenantId: r.tenant_id,
+        sku: r.sku,
+        barcode: r.barcode,
+        huid: r.huid,
+        hsn: r.hsn,
+        category: r.category,
+        purity: r.purity,
+        grossWeight: r.gross_weight,
+        stoneWeight: r.stone_weight,
+        netWeight: r.net_weight,
+        wastagePercent: r.wastage_percent,
+        makingChargeType: r.making_charge_type,
+        makingChargeValue: r.making_charge_value,
+        stoneCharges: r.stone_charges,
+        stockQty: r.stock_qty,
+        reorderAlert: r.reorder_alert,
+        location: r.location,
+        imageUrl: r.image_url,
+      }));
+
+    // Unauthenticated visitors ONLY receive public storefront catalog & bullion rates
+    if (!session) {
+      return jsonResponse({
+        configured: true,
+        hasData: true,
+        scope: 'public',
+        data: {
+          tenants,
+          bullionRates,
+          tenantCategories,
+          products,
+          invoices: [],
+          karigars: [],
+          karigarTransactions: [],
+          kittyMembers: [],
+          khataEntries: [],
+          girviLoans: [],
+          onlineLeads: [],
+          erpConfig: {},
+        },
+      });
+    }
+
+    // Authenticated (Super Admin = all tenants; Shop Staff = strictly single tenantId)
+    const shopId = session.shopId;
+    const [
+      invoicesRes,
+      karigarsRes,
+      karigarTxRes,
+      kittyRes,
+      khataRes,
+      girviRes,
+      leadsRes,
+      erpRes,
+    ] = await Promise.all([
+      shopId
+        ? db.prepare('SELECT * FROM invoices WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM invoices').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM karigars WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM karigars').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM karigar_transactions WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM karigar_transactions').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM kitty_members WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM kitty_members').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM khata_entries WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM khata_entries').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM girvi_loans WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM girvi_loans').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM online_leads WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM online_leads').all<any>(),
+      shopId
+        ? db.prepare('SELECT * FROM erp_configs WHERE tenant_id = ?').bind(shopId).all<any>()
+        : db.prepare('SELECT * FROM erp_configs').all<any>(),
+    ]);
 
     const invoices = invoicesRes.results.map((r) => ({
       id: r.id,
@@ -434,6 +562,7 @@ export const handleSyncGet = async (db?: D1Database): Promise<Response> => {
     return jsonResponse({
       configured: true,
       hasData: true,
+      scope: session.isSuperAdmin ? 'super_admin' : 'shop',
       data: {
         tenants,
         bullionRates,
@@ -449,8 +578,8 @@ export const handleSyncGet = async (db?: D1Database): Promise<Response> => {
         erpConfig,
       },
     });
-  } catch (err: any) {
-    return jsonResponse({ configured: true, error: err?.message || 'D1 read failed' }, 500);
+  } catch {
+    return jsonResponse({ configured: true, error: 'Database read failed.' }, 500);
   }
 };
 
@@ -460,15 +589,20 @@ export const handleSyncPost = async (db: D1Database | undefined, request: Reques
   }
 
   try {
-    const payload = (await request.json()) as any;
+    let payload: any;
+    try {
+      payload = await request.json();
+    } catch {
+      return jsonResponse({ configured: true, error: 'Invalid JSON payload.' }, 400);
+    }
+
+    const session = await resolveSessionFromRequest(db, request);
     let statements: D1PreparedStatement[] = [];
 
-    if (payload.mode === 'delta') {
-      statements = [
-        ...buildDeleteStatements(db, payload.deletes || {}),
-        ...buildUpsertStatements(db, payload.upserts || {}),
-      ];
-    } else if (payload.mode === 'replace') {
+    if (payload.mode === 'replace') {
+      if (!session?.isSuperAdmin) {
+        return jsonResponse({ configured: true, error: 'Super Admin authentication required.' }, 403);
+      }
       statements = [
         db.prepare('DELETE FROM tenants'),
         db.prepare('DELETE FROM bullion_rates'),
@@ -484,7 +618,73 @@ export const handleSyncPost = async (db: D1Database | undefined, request: Reques
         db.prepare('DELETE FROM erp_configs'),
         ...buildUpsertStatements(db, payload.data || payload),
       ];
+    } else if (payload.mode === 'seed') {
+      const existingTenants = await db.prepare('SELECT id FROM tenants LIMIT 1').all<{ id: string }>();
+      if (existingTenants.results.length > 0 && !session?.isSuperAdmin) {
+        return jsonResponse({ configured: true, error: 'Database already initialized.' }, 403);
+      }
+      statements = buildUpsertStatements(db, payload.data || payload);
+    } else if (payload.mode === 'delta') {
+      const deletes = payload.deletes || {};
+      const upserts = payload.upserts || {};
+
+      if (!session) {
+        // Public storefront visitors may ONLY submit customer leads (no deletes, no other tables)
+        const hasDeletes = Object.values(deletes).some((v) => Array.isArray(v) && v.length > 0);
+        const upsertKeys = Object.keys(upserts).filter((k) => {
+          const val = upserts[k];
+          return Array.isArray(val) ? val.length > 0 : val && Object.keys(val).length > 0;
+        });
+
+        if (hasDeletes || upsertKeys.some((k) => k !== 'onlineLeads')) {
+          return jsonResponse({ configured: true, error: 'Authentication required for ERP modifications.' }, 401);
+        }
+
+        const leads = Array.isArray(upserts.onlineLeads) ? upserts.onlineLeads : [];
+        if (leads.length === 0) {
+          return jsonResponse({ configured: true, ok: true, writes: 0 });
+        }
+        if (leads.length > 5) {
+          return jsonResponse({ configured: true, error: 'Too many leads in single request.' }, 400);
+        }
+
+        const sanitizedLeads = leads.map((l: any) => ({
+          id: String(l.id || `lead-${Date.now()}`).slice(0, 64),
+          tenantId: String(l.tenantId || '').slice(0, 64),
+          customerName: String(l.customerName || '').slice(0, 120),
+          phone: String(l.phone || '').slice(0, 32),
+          type: l.type === 'visit_booking' ? 'visit_booking' : 'order',
+          productSku: l.productSku ? String(l.productSku).slice(0, 64) : undefined,
+          productTitle: l.productTitle ? String(l.productTitle).slice(0, 160) : undefined,
+          preferredDate: l.preferredDate ? String(l.preferredDate).slice(0, 32) : undefined,
+          notes: String(l.notes || '').slice(0, 500),
+          status: 'new',
+          date: new Date().toISOString().split('T')[0],
+        }));
+
+        statements = buildUpsertStatements(db, { onlineLeads: sanitizedLeads });
+      } else if (session.shopId) {
+        if (Array.isArray(deletes.tenants) && deletes.tenants.length > 0) {
+          return jsonResponse({ configured: true, error: 'Forbidden: Shop session cannot delete tenants.' }, 403);
+        }
+        if (!validateShopUpsertScope(upserts, session.shopId)) {
+          return jsonResponse({ configured: true, error: 'Forbidden: Cross-tenant write rejected.' }, 403);
+        }
+        statements = [
+          ...buildDeleteStatements(db, deletes, session.shopId),
+          ...buildUpsertStatements(db, upserts),
+        ];
+      } else {
+        // Super Admin full control
+        statements = [
+          ...buildDeleteStatements(db, deletes),
+          ...buildUpsertStatements(db, upserts),
+        ];
+      }
     } else {
+      if (!session?.isSuperAdmin) {
+        return jsonResponse({ configured: true, error: 'Super Admin authentication required.' }, 403);
+      }
       statements = buildUpsertStatements(db, payload.data || payload);
     }
 
@@ -498,7 +698,7 @@ export const handleSyncPost = async (db: D1Database | undefined, request: Reques
     }
 
     return jsonResponse({ configured: true, ok: true, writes: statements.length });
-  } catch (err: any) {
-    return jsonResponse({ configured: true, error: err?.message || 'D1 write failed' }, 500);
+  } catch {
+    return jsonResponse({ configured: true, error: 'Database write failed.' }, 500);
   }
 };

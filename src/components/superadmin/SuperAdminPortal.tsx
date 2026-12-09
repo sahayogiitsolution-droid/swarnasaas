@@ -14,6 +14,7 @@ import {
   listShopAuthStatuses,
   ShopAuthStatus,
 } from '../../utils/authClient';
+import { sanitizeDigits, sanitizeSafeUrl } from '../../utils/securityGuard';
 
 export const SuperAdminPortal: React.FC = () => {
   const {
@@ -519,7 +520,7 @@ export const SuperAdminPortal: React.FC = () => {
                             )}
                           </button>
                           <a
-                            href={shopUrl}
+                            href={sanitizeSafeUrl(shopUrl) || '#'}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 inline-flex items-center gap-0.5 bg-slate-50 px-2 py-0.5 rounded border border-slate-200"
@@ -827,7 +828,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </button>
                 {recentPasscodes[passwordModalTenant.id] && (
                   <a
-                    href={`https://wa.me/${passwordModalTenant.whatsapp}?text=${encodeURIComponent(
+                    href={`https://wa.me/${sanitizeDigits(passwordModalTenant.whatsapp)}?text=${encodeURIComponent(
                       `Namaste ${passwordModalTenant.ownerName},\n\nAapke *${passwordModalTenant.name}* ka dedicated Shop & ERP Link aur Login Passcode taiyar hai:\nShop Link: ${getTenantShareUrl(passwordModalTenant.id)}\nPasscode: *${recentPasscodes[passwordModalTenant.id]}*\n\nIs link se sirf aapki hi shop khulegi.\n- Swarna SaaS ERP Admin`
                     )}`}
                     target="_blank"
@@ -898,7 +899,7 @@ export const SuperAdminPortal: React.FC = () => {
                   )}
                 </button>
                 <a
-                  href={getTenantShareUrl(controlTenant.id)}
+                  href={sanitizeSafeUrl(getTenantShareUrl(controlTenant.id)) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1"

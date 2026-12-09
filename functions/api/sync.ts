@@ -1,14 +1,13 @@
 import { D1Database, handleSyncGet, handleSyncPost } from '../../cloudflare/syncHandler';
 
-interface Env {
+interface PagesEnv {
   DB?: D1Database;
 }
 
 interface PagesContext {
   request: Request;
-  env: Env;
+  env: PagesEnv;
 }
 
-export const onRequestGet = (context: PagesContext) => handleSyncGet(context.env.DB);
-
+export const onRequestGet = (context: PagesContext) => handleSyncGet(context.env.DB, context.request);
 export const onRequestPost = (context: PagesContext) => handleSyncPost(context.env.DB, context.request);
