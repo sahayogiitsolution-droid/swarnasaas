@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { Invoice } from '../../types';
 import { translations } from '../../i18n';
 import { 
   LayoutDashboard, Package, Calculator, Wrench, Coins, BookOpen, 
   Landmark, Users, FileSpreadsheet, Store, ShieldCheck, Wifi, WifiOff, LogOut,
   PauseCircle, CheckCircle2, Lock
 } from 'lucide-react';
+import { sanitizeSafeUrl } from '../../utils/securityGuard';
 
 import { ShopDashboardTab } from './ShopDashboardTab';
 import { InventoryRatesTab } from './InventoryRatesTab';
@@ -27,6 +29,12 @@ export const ErpLayout: React.FC = () => {
   const t = translations[lang];
 
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+
+  const handleStartEditInvoice = (inv: Invoice) => {
+    setEditingInvoice(inv);
+    setActiveTab('pos');
+  };
 
   const tabs = [
     { id: 'dashboard', label: 'Shop Dashboard', icon: LayoutDashboard },
@@ -131,7 +139,16 @@ export const ErpLayout: React.FC = () => {
       <div className="bg-slate-900 text-slate-100 border-b border-amber-600/30">
         <div className="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <img src={activeTenant.logo} alt="" className="w-12 h-12 rounded-xl object-cover border border-amber-500 shadow shrink-0" />
+            {(() => {
+              const safeLogo = sanitizeSafeUrl(activeTenant.logo, { allowDataImage: true });
+              return safeLogo ? (
+                <img src={safeLogo} alt={activeTenant.name} className="w-12 h-12 rounded-xl object-cover border border-amber-500 shadow shrink-0" />
+              ) : (
+                <div className="w-12 h-12 rounded-xl bg-amber-600/20 border border-amber-500 flex items-center justify-center text-amber-300 shadow shrink-0">
+                  <Store className="w-6 h-6" />
+                </div>
+              );
+            })()}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg sm:text-xl font-bold text-white">{activeTenant.name}</h1>
@@ -226,15 +243,28 @@ export const ErpLayout: React.FC = () => {
 
       {/* Main Tab Content */}
       <div className="max-w-7xl mx-auto px-4 mt-6">
-        {activeTab === 'dashboard' && <ShopDashboardTab onNavigateTab={t => setActiveTab(t)} />}
+        {activeTab === 'dashboard' && (
+          <ShopDashboardTab
+            onNavigateTab={t => setActiveTab(t)}
+            onEditInvoice={handleStartEditInvoice}
+          />
+        )}
         {activeTab === 'inventory' && <InventoryRatesTab />}
-        {activeTab === 'pos' && <PosBillingTab />}
+        {activeTab === 'pos' && (
+          <PosBillingTab
+            editingInvoice={editingInvoice}
+            onSelectEditInvoice={handleStartEditInvoice}
+            onCancelEdit={() => setEditingInvoice(null)}
+          />
+        )}
         {activeTab === 'karigar' && <KarigarTab />}
         {activeTab === 'kitty' && <KittyTab />}
         {activeTab === 'khata' && <KhataTab />}
         {activeTab === 'girvi' && <GirviTab />}
         {activeTab === 'leads' && <LeadsTab />}
-        {activeTab === 'accounts' && <AccountsErpTab />}
+        {activeTab === 'accounts' && (
+          <AccountsErpTab onEditInvoice={handleStartEditInvoice} />
+        )}
       </div>
 
     </div>

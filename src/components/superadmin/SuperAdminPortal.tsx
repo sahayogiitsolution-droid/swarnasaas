@@ -470,11 +470,20 @@ export const SuperAdminPortal: React.FC = () => {
                   <tr key={tenant.id} className="hover:bg-slate-50/80 transition">
                     <td className="py-4 px-5">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={tenant.logo}
-                          alt={tenant.name}
-                          className="w-10 h-10 rounded-xl object-cover border border-amber-500/30 shadow-sm shrink-0"
-                        />
+                        {(() => {
+                          const safeLogo = sanitizeSafeUrl(tenant.logo, { allowDataImage: true });
+                          return safeLogo ? (
+                            <img
+                              src={safeLogo}
+                              alt={tenant.name}
+                              className="w-10 h-10 rounded-xl object-cover border border-amber-500/30 shadow-sm shrink-0"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 border border-amber-500/30 flex items-center justify-center shadow-sm shrink-0">
+                              <Store className="w-5 h-5" />
+                            </div>
+                          );
+                        })()}
                         <div>
                           <div className="font-bold text-slate-900">{tenant.name}</div>
                           <div className="text-xs text-slate-500">
@@ -851,11 +860,20 @@ export const SuperAdminPortal: React.FC = () => {
           <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-amber-500/30 space-y-5 my-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <img
-                  src={controlTenant.logo}
-                  alt={controlTenant.name}
-                  className="w-11 h-11 rounded-xl object-cover border border-amber-500/40"
-                />
+                {(() => {
+                  const safeLogo = sanitizeSafeUrl(controlTenant.logo, { allowDataImage: true });
+                  return safeLogo ? (
+                    <img
+                      src={safeLogo}
+                      alt={controlTenant.name}
+                      className="w-11 h-11 rounded-xl object-cover border border-amber-500/40 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 border border-amber-500/40 flex items-center justify-center shrink-0">
+                      <Store className="w-5 h-5" />
+                    </div>
+                  );
+                })()}
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">Full Client ERP Control</h3>
                   <p className="text-xs text-slate-500">

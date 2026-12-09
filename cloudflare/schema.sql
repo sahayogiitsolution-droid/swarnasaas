@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS products (
   wastage_percent REAL NOT NULL,
   making_charge_type TEXT NOT NULL,
   making_charge_value REAL NOT NULL,
+  pricing_mode TEXT,
+  fixed_price REAL,
   stone_charges REAL NOT NULL,
   stock_qty INTEGER NOT NULL,
   reorder_alert INTEGER NOT NULL,

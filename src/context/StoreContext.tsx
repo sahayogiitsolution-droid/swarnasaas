@@ -70,6 +70,8 @@ interface StoreContextType {
   
   invoices: Invoice[];
   createInvoice: (invoice: Omit<Invoice, 'id' | 'invoiceNo' | 'date'>) => Invoice;
+  updateInvoice: (invoice: Invoice) => void;
+  deleteInvoice: (invoiceId: string) => void;
   
   karigars: Karigar[];
   addKarigar: (karigar: Omit<Karigar, 'id' | 'fineGoldBalance' | 'cashMazdooriBalance'>) => void;
@@ -652,6 +654,93 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return newInvoice;
   };
 
+  const updateInvoice = (updated: Invoice) => {
+    const existing = invoices.find((inv) => inv.id === updated.id);
+    if (!existing) return;
+
+    // Reconcile product stock delta (restore old items, deduct updated items)
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.tenantId !== updated.tenantId) return p;
+        const oldCount = existing.items.filter((i) => i.productId === p.id).length;
+        const newCount = updated.items.filter((i) => i.productId === p.id).length;
+        const delta = oldCount - newCount;
+        if (delta === 0) return p;
+        return { ...p, stockQty: Math.max(0, p.stockQty + delta) };
+      })
+    );
+
+    // Reconcile auto-linked POS Khata Baki entry
+    const expectedNote = `Baki / Udhaar from Invoice ${existing.invoiceNo}`;
+    const newDue = Math.max(0, updated.balanceDue || 0);
+    setKhataEntries((prev) => {
+      const idx = prev.findIndex(
+        (k) => k.tenantId === updated.tenantId && k.type === 'pos_due' && k.notes === expectedNote
+      );
+      if (newDue > 0) {
+        if (idx >= 0) {
+          return prev.map((k, i) =>
+            i === idx
+              ? {
+                  ...k,
+                  customerName: updated.customerName,
+                  phone: updated.customerPhone,
+                  amountDue: newDue,
+                  amountPaid: updated.amountPaid || 0,
+                  date: updated.date,
+                }
+              : k
+          );
+        }
+        return [
+          {
+            id: 'kha-' + Date.now(),
+            tenantId: updated.tenantId,
+            customerName: updated.customerName,
+            phone: updated.customerPhone,
+            amountDue: newDue,
+            amountPaid: updated.amountPaid || 0,
+            type: 'pos_due',
+            date: updated.date,
+            notes: expectedNote,
+          },
+          ...prev,
+        ];
+      }
+      if (idx >= 0) {
+        return prev.filter((_, i) => i !== idx);
+      }
+      return prev;
+    });
+
+    setInvoices((prev) => prev.map((inv) => (inv.id === updated.id ? updated : inv)));
+  };
+
+  const deleteInvoice = (invoiceId: string) => {
+    const target = invoices.find((inv) => inv.id === invoiceId);
+    if (!target) return;
+
+    // Restore product stock quantities from deleted invoice
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.tenantId !== target.tenantId) return p;
+        const count = target.items.filter((i) => i.productId === p.id).length;
+        if (count === 0) return p;
+        return { ...p, stockQty: p.stockQty + count };
+      })
+    );
+
+    // Remove auto-linked POS Khata Baki entry for deleted invoice
+    const expectedNote = `Baki / Udhaar from Invoice ${target.invoiceNo}`;
+    setKhataEntries((prev) =>
+      prev.filter(
+        (k) => !(k.tenantId === target.tenantId && k.type === 'pos_due' && k.notes === expectedNote)
+      )
+    );
+
+    setInvoices((prev) => prev.filter((inv) => inv.id !== invoiceId));
+  };
+
   const addKarigar = (kData: Omit<Karigar, 'id' | 'fineGoldBalance' | 'cashMazdooriBalance'>) => {
     const newK: Karigar = {
       ...kData,
@@ -1040,7 +1129,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       bullionRates, updateBullionRates,
       tenantCategories, addCategory, deleteCategory,
       products, addProduct, updateProduct, deleteProduct,
-      invoices, createInvoice,
+      invoices, createInvoice, updateInvoice, deleteInvoice,
       karigars, addKarigar, recordKarigarTx, karigarTransactions,
       kittyMembers, addKittyMember, payKittyInstallment,
       khataEntries, addKhataEntry,

@@ -73,12 +73,12 @@ export const DeviceImageUpload: React.FC<DeviceImageUploadProps> = ({
           }}
         />
 
-        {value ? (
+        {(value || '').trim() ? (
           <div className="flex flex-col sm:flex-row items-center gap-4">
             <div className={`relative bg-white rounded-xl overflow-hidden border shadow-sm shrink-0 ${
               aspectRatio === 'banner' ? 'w-full sm:w-52 aspect-[3/1]' : 'w-24 h-24'
             }`}>
-              <img src={value} alt="Preview" className="w-full h-full object-cover" />
+              <img src={(value || '').trim()} alt="Preview" className="w-full h-full object-cover" />
               <button
                 type="button"
                 onClick={(e) => {

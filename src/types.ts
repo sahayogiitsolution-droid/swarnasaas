@@ -44,8 +44,10 @@ export interface Product {
   stoneWeight: number; // grams
   netWeight: number; // grams
   wastagePercent: number;
-  makingChargeType: 'percent' | 'per_gram';
+  makingChargeType: 'percent' | 'per_gram' | 'none';
   makingChargeValue: number;
+  pricingMode?: 'weight_based' | 'fixed_price';
+  fixedPrice?: number;
   stoneCharges: number;
   stockQty: number;
   reorderAlert: number;
@@ -71,6 +73,7 @@ export interface InvoiceItem {
   rate: number;
   makingCharge: number;
   stoneCharges: number;
+  pricingMode?: 'weight_based' | 'fixed_price';
   total: number;
 }
 

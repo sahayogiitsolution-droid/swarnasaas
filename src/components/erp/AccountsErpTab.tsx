@@ -4,14 +4,18 @@ import { Invoice } from '../../types';
 import { translations } from '../../i18n';
 import { 
   FileSpreadsheet, Download, Printer, 
-  Code2, Store 
+  Code2, Store, Edit, Trash2, CheckCircle2 
 } from 'lucide-react';
 import { DeviceImageUpload } from '../common/DeviceImageUpload';
 import { InvoicePreviewModal } from './InvoicePreviewModal';
 
-export const AccountsErpTab: React.FC = () => {
+interface AccountsErpTabProps {
+  onEditInvoice?: (inv: Invoice) => void;
+}
+
+export const AccountsErpTab: React.FC<AccountsErpTabProps> = ({ onEditInvoice }) => {
   const { 
-    activeTenant, setTenants, invoices, erpConfig, updateErpConfig, lang 
+    activeTenant, setTenants, invoices, deleteInvoice, erpConfig, updateErpConfig, lang 
   } = useStore();
   const t = translations[lang];
 
@@ -44,6 +48,9 @@ export const AccountsErpTab: React.FC = () => {
 
   const [inspectorInvoice, setInspectorInvoice] = useState<any | null>(null);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [brandingSavedMsg, setBrandingSavedMsg] = useState<string | null>(null);
+  const [erpSavedMsg, setErpSavedMsg] = useState<string | null>(null);
 
   const tenantInvoices = invoices.filter(inv => inv.tenantId === activeTenant.id);
   const totalSales = tenantInvoices.reduce((acc, inv) => acc + inv.grandTotal, 0);
@@ -61,7 +68,8 @@ export const AccountsErpTab: React.FC = () => {
       bannerSubtitle: subtitle,
       bannerOffer: offer
     } : t));
-    alert("Storefront branding and promotional banners updated successfully!");
+    setBrandingSavedMsg("Storefront branding and promotional banners updated successfully!");
+    window.setTimeout(() => setBrandingSavedMsg(null), 4000);
   };
 
   const handleSaveErp = (e: React.FormEvent) => {
@@ -72,7 +80,8 @@ export const AccountsErpTab: React.FC = () => {
       voucherPrefix,
       webhookUrl
     });
-    alert("ERP ledger mapping and synchronization parameters saved successfully!");
+    setErpSavedMsg("ERP ledger mapping and synchronization parameters saved successfully!");
+    window.setTimeout(() => setErpSavedMsg(null), 4000);
   };
 
   // Export handlers
@@ -213,6 +222,13 @@ export const AccountsErpTab: React.FC = () => {
             </div>
           </div>
 
+          {brandingSavedMsg && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{brandingSavedMsg}</span>
+            </div>
+          )}
+
           <div className="flex justify-end pt-2">
             <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white px-5 py-2 rounded-xl text-xs font-bold shadow">
               Update Storefront Branding
@@ -296,6 +312,13 @@ export const AccountsErpTab: React.FC = () => {
             </div>
           </div>
 
+          {erpSavedMsg && (
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{erpSavedMsg}</span>
+            </div>
+          )}
+
           <div className="flex justify-end pt-2">
             <button type="submit" className="bg-amber-600 hover:bg-amber-700 text-white px-5 py-2 rounded-xl text-xs font-bold shadow">
               Save ERP Mapping
@@ -349,7 +372,7 @@ export const AccountsErpTab: React.FC = () => {
                     )}
                   </td>
                   <td className="py-4 px-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex items-center justify-end gap-2 flex-wrap">
                       <button
                         onClick={() => setPreviewInvoice(inv)}
                         className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1"
@@ -357,6 +380,46 @@ export const AccountsErpTab: React.FC = () => {
                         <Printer className="w-3.5 h-3.5" />
                         Print / PDF / WA
                       </button>
+                      {onEditInvoice && (
+                        <button
+                          onClick={() => onEditInvoice(inv)}
+                          className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                          Edit Bill
+                        </button>
+                      )}
+                      {confirmDeleteId === inv.id ? (
+                        <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-xl">
+                          <span className="text-[11px] font-bold text-rose-800">Delete?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteInvoice(inv.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="bg-rose-600 text-white px-2 py-0.5 rounded-lg text-[11px] font-bold"
+                          >
+                            Yes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="bg-white text-slate-600 px-2 py-0.5 rounded-lg text-[11px] border"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(inv.id)}
+                          className="bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      )}
                       <button
                         onClick={() => setInspectorInvoice(inv)}
                         className="bg-slate-900 hover:bg-slate-800 text-amber-300 px-3 py-1.5 rounded-xl text-xs font-mono font-bold flex items-center gap-1"

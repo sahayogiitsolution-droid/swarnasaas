@@ -4,6 +4,7 @@ import {
   Crown, Globe, ShoppingBag, ChevronDown, Store, LogOut 
 } from 'lucide-react';
 import { PWAInstallButton } from './common/PWAInstallButton';
+import { sanitizeSafeUrl } from '../utils/securityGuard';
 
 interface HeaderProps {
   onOpenBag?: () => void;
@@ -41,25 +42,30 @@ export const Header: React.FC<HeaderProps> = ({ onOpenBag, bagCount = 0 }) => {
           </div>
 
           {/* Shop Badge / Selector */}
-          {mode !== 'super_admin' && (
-            isTenantLocked ? (
+          {mode !== 'super_admin' && (() => {
+            const safeLogo = sanitizeSafeUrl(activeTenant.logo, { allowDataImage: true });
+            const logoNode = safeLogo ? (
+              <img
+                src={safeLogo}
+                alt={activeTenant.name}
+                className="w-6 h-6 rounded-lg object-cover border border-amber-500/50 shrink-0"
+              />
+            ) : (
+              <div className="w-6 h-6 rounded-lg bg-amber-600/25 border border-amber-500/50 flex items-center justify-center text-amber-300 shrink-0">
+                <Store className="w-3.5 h-3.5" />
+              </div>
+            );
+
+            return isTenantLocked ? (
               <div className="flex items-center gap-2 bg-slate-800/90 border border-amber-500/40 rounded-xl px-2.5 py-1.5 shadow max-w-full min-w-0">
-                <img 
-                  src={activeTenant.logo} 
-                  alt="" 
-                  className="w-6 h-6 rounded-lg object-cover border border-amber-500/50 shrink-0" 
-                />
+                {logoNode}
                 <span className="text-xs font-bold text-amber-100 truncate max-w-[180px] sm:max-w-[260px]">
                   {activeTenant.name}
                 </span>
               </div>
             ) : (
               <div className="relative flex items-center gap-2 bg-slate-800/90 border border-slate-700 rounded-xl px-2.5 py-1.5 shadow max-w-full min-w-0">
-                <img 
-                  src={activeTenant.logo} 
-                  alt="" 
-                  className="w-6 h-6 rounded-lg object-cover border border-amber-500/50 shrink-0" 
-                />
+                {logoNode}
                 <select 
                   value={activeTenantId}
                   onChange={(e) => setActiveTenantId(e.target.value)}
@@ -73,8 +79,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenBag, bagCount = 0 }) => {
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400 pointer-events-none absolute right-2" />
               </div>
-            )
-          )}
+            );
+          })()}
         </div>
 
         {/* Utilities & PWA Install */}

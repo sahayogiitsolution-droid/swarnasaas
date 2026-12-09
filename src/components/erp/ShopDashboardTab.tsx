@@ -1,16 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
+import { Invoice } from '../../types';
 import { 
   LayoutDashboard, TrendingUp, Package, Calculator, 
-  Sparkles, BookOpen, Landmark, Users, ArrowRight, ShieldCheck 
+  Sparkles, BookOpen, Landmark, Users, ArrowRight, ShieldCheck, Edit, Trash2 
 } from 'lucide-react';
 
 interface Props {
   onNavigateTab: (tabId: string) => void;
+  onEditInvoice?: (inv: Invoice) => void;
 }
 
-export const ShopDashboardTab: React.FC<Props> = ({ onNavigateTab }) => {
-  const { activeTenant, bullionRates, products, invoices, khataEntries, girviLoans } = useStore();
+export const ShopDashboardTab: React.FC<Props> = ({ onNavigateTab, onEditInvoice }) => {
+  const { activeTenant, bullionRates, products, invoices, deleteInvoice, khataEntries, girviLoans } = useStore();
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const rates = bullionRates[activeTenant.id] || { gold24k: 7450, gold22k: 6850, gold18k: 5650, silver999: 92.5 };
   const tenantProducts = products.filter(p => p.tenantId === activeTenant.id);
@@ -169,6 +172,7 @@ export const ShopDashboardTab: React.FC<Props> = ({ onNavigateTab }) => {
                 <th className="py-3.5 px-6">Type</th>
                 <th className="py-3.5 px-6">Payment Mode</th>
                 <th className="py-3.5 px-6 text-right">Grand Total (₹)</th>
+                <th className="py-3.5 px-6 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
@@ -185,6 +189,11 @@ export const ShopDashboardTab: React.FC<Props> = ({ onNavigateTab }) => {
                       {inv.type}
                     </span>
                   </td>
+                  <td className="py-4 px-6">
+                    <span className="bg-amber-50 text-amber-800 text-xs px-2.5 py-1 rounded-full uppercase font-bold border border-amber-200/70">
+                      {inv.paymentMode}
+                    </span>
+                  </td>
                   <td className="py-4 px-6 text-right font-mono">
                     <div className="font-extrabold text-slate-900">₹{inv.grandTotal.toLocaleString('en-IN')}</div>
                     {(inv.balanceDue ?? 0) > 0 ? (
@@ -192,6 +201,51 @@ export const ShopDashboardTab: React.FC<Props> = ({ onNavigateTab }) => {
                     ) : (
                       <div className="text-[10px] text-emerald-600 font-bold">Paid: ₹{(inv.amountPaid ?? inv.grandTotal).toLocaleString('en-IN')}</div>
                     )}
+                  </td>
+                  <td className="py-4 px-6 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      {onEditInvoice && (
+                        <button
+                          type="button"
+                          onClick={() => onEditInvoice(inv)}
+                          className="bg-amber-50 hover:bg-amber-600 text-amber-800 hover:text-white border border-amber-200 px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+                      {confirmDeleteId === inv.id ? (
+                        <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 px-2 py-1 rounded-lg">
+                          <span className="text-[10px] font-bold text-rose-800">Delete?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteInvoice(inv.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="bg-rose-600 text-white px-2 py-0.5 rounded text-[10px] font-bold"
+                          >
+                            Yes
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="bg-white text-slate-600 px-2 py-0.5 rounded text-[10px] border"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(inv.id)}
+                          className="bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 px-2.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

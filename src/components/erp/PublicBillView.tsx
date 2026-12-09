@@ -129,12 +129,26 @@ export const PublicBillView: React.FC<PublicBillViewProps> = ({ encodedBill }) =
                     <td className="py-2.5 pr-2">
                       <div className="font-bold text-slate-900">{it.name}</div>
                       <div className="text-[10px] text-slate-500 font-mono">
-                        Gold: {it.netWeight}g @ ₹{it.rate.toLocaleString('en-IN')}/g | Making: ₹
-                        {it.makingCharge.toLocaleString('en-IN')}
-                        {it.stoneCharges > 0 ? ` | Stone: ₹${it.stoneCharges.toLocaleString('en-IN')}` : ''}
+                        {it.pricingMode === 'fixed_price' ? (
+                          <>
+                            Fixed Price / MRP (Zero Making)
+                            {it.netWeight > 0 ? ` • Wt: ${it.netWeight}g` : ''}
+                            {it.stoneCharges > 0 ? ` | Stone: ₹${it.stoneCharges.toLocaleString('en-IN')}` : ''}
+                          </>
+                        ) : (
+                          <>
+                            Metal: {it.netWeight}g @ ₹{it.rate.toLocaleString('en-IN')}/g |{' '}
+                            {it.makingCharge === 0
+                              ? 'Making: ₹0 (Zero Making)'
+                              : `Making: ₹${it.makingCharge.toLocaleString('en-IN')}`}
+                            {it.stoneCharges > 0 ? ` | Stone: ₹${it.stoneCharges.toLocaleString('en-IN')}` : ''}
+                          </>
+                        )}
                       </div>
                     </td>
-                    <td className="py-2.5 text-right font-mono">{it.netWeight}g</td>
+                    <td className="py-2.5 text-right font-mono">
+                      {it.pricingMode === 'fixed_price' && it.netWeight <= 0 ? '1 Pc' : `${it.netWeight}g`}
+                    </td>
                     <td className="py-2.5 text-right font-mono font-bold">₹{it.total.toLocaleString('en-IN')}</td>
                   </tr>
                 ))}

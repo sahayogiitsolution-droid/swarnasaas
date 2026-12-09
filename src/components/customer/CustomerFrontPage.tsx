@@ -6,7 +6,7 @@ import { ProductZoomLightbox } from './ProductZoomLightbox';
 import { CustomerBagModal } from './CustomerBagModal';
 import { 
   Award, Search, Sparkles, MessageCircle, 
-  ShoppingBag, ShieldAlert, Lock, ArrowRight, Phone, MapPin 
+  ShoppingBag, ShieldAlert, Lock, ArrowRight, Phone, MapPin, Store
 } from 'lucide-react';
 import { sanitizeDigits, sanitizeSafeUrl } from '../../utils/securityGuard';
 
@@ -85,7 +85,17 @@ export const CustomerFrontPage: React.FC = () => {
     else if (p.purity === '9KT') ratePerGram = rates.gold9kt;
     else if (p.purity === 'Silver 999') ratePerGram = rates.silver999;
 
-    const approxPrice = p.netWeight * ratePerGram * 1.15 + p.stoneCharges;
+    const goldVal = p.netWeight * ratePerGram;
+    const mc =
+      p.makingChargeType === 'none'
+        ? 0
+        : p.makingChargeType === 'percent'
+        ? (goldVal * p.makingChargeValue) / 100
+        : p.netWeight * p.makingChargeValue;
+    const approxPrice =
+      p.pricingMode === 'fixed_price'
+        ? Math.round(((p.fixedPrice || 0) + p.stoneCharges) * 1.03)
+        : Math.round((goldVal + mc + p.stoneCharges) * 1.03);
     if (selectedBudget === 'Under ₹15,000' && approxPrice >= 15000) return false;
     if (selectedBudget === 'Under ₹30,000' && approxPrice >= 30000) return false;
     if (selectedBudget === '₹30,000–₹1,00,000' && (approxPrice < 30000 || approxPrice > 100000)) return false;
@@ -103,11 +113,20 @@ export const CustomerFrontPage: React.FC = () => {
           
           {/* Logo & Name */}
           <div className="flex items-center gap-3 min-w-0">
-            <img 
-              src={sanitizeSafeUrl(activeTenant.logo, { allowDataImage: true })} 
-              alt={activeTenant.name} 
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-500 shadow-md shrink-0"
-            />
+            {(() => {
+              const safeLogo = sanitizeSafeUrl(activeTenant.logo, { allowDataImage: true });
+              return safeLogo ? (
+                <img 
+                  src={safeLogo} 
+                  alt={activeTenant.name} 
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border-2 border-amber-500 shadow-md shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-amber-600/25 border-2 border-amber-500 flex items-center justify-center text-amber-300 shadow-md shrink-0">
+                  <Store className="w-6 h-6" />
+                </div>
+              );
+            })()}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg sm:text-xl md:text-2xl font-bold tracking-wide text-amber-100">
@@ -287,12 +306,20 @@ export const CustomerFrontPage: React.FC = () => {
               else if (product.purity === '9KT') ratePerGram = rates.gold9kt;
               else if (product.purity === 'Silver 999') ratePerGram = rates.silver999;
 
-              const goldVal = product.netWeight * ratePerGram;
-              const mc = product.makingChargeType === 'percent' ? (goldVal * product.makingChargeValue)/100 : product.netWeight * product.makingChargeValue;
-              const approxTotal = Math.round((goldVal + mc + product.stoneCharges) * 1.03);
+              const isFixedPrice = product.pricingMode === 'fixed_price';
+              const isZeroMaking = isFixedPrice || product.makingChargeType === 'none';
+              const goldVal = isFixedPrice ? 0 : product.netWeight * ratePerGram;
+              const mc = isZeroMaking
+                ? 0
+                : product.makingChargeType === 'percent'
+                ? (goldVal * product.makingChargeValue) / 100
+                : product.netWeight * product.makingChargeValue;
+              const approxTotal = isFixedPrice
+                ? Math.round(((product.fixedPrice || 0) + product.stoneCharges) * 1.03)
+                : Math.round((goldVal + mc + product.stoneCharges) * 1.03);
 
               const whatsappUrl = `https://wa.me/${sanitizeDigits(activeTenant.whatsapp)}?text=` + encodeURIComponent(
-                `Hello *${activeTenant.name}*,\nI am inquiring about *${product.purity} ${product.category}* (SKU: ${product.sku}, HUID: ${product.huid}) priced at approx ₹${approxTotal.toLocaleString('en-IN')}. Please share details.`
+                `Hello *${activeTenant.name}*,\nI am inquiring about *${product.purity} ${product.category}* (SKU: ${product.sku}${product.huid ? `, HUID: ${product.huid}` : ''}) priced at approx ₹${approxTotal.toLocaleString('en-IN')}. Please share details.`
               );
 
               return (
@@ -302,33 +329,53 @@ export const CustomerFrontPage: React.FC = () => {
                   onClick={() => setActiveLightboxProduct(product)}
                 >
                   <div className="relative aspect-square bg-slate-100 overflow-hidden">
-                    <img 
-                      src={product.imageUrl} 
-                      alt={product.sku}
-                      className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
-                    />
+                    {(() => {
+                      const safeProdImg = sanitizeSafeUrl(product.imageUrl, { allowDataImage: true });
+                      return safeProdImg ? (
+                        <img 
+                          src={safeProdImg} 
+                          alt={product.sku}
+                          className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-amber-50 to-slate-100 text-amber-500">
+                          <Sparkles className="w-12 h-12 opacity-60" />
+                        </div>
+                      );
+                    })()}
                     <div className="absolute top-3 left-3 bg-slate-900/80 backdrop-blur text-amber-300 text-[10px] font-bold px-2.5 py-1 rounded-full uppercase">
-                      {product.purity} Gold
+                      {product.purity === 'Silver 999' ? 'Silver 999' : `${product.purity} Gold`}
                     </div>
-                    <div className="absolute top-3 right-3 bg-white/90 backdrop-blur text-slate-900 text-[10px] font-mono px-2 py-0.5 rounded-lg shadow">
-                      {product.huid}
-                    </div>
+                    {product.huid && (
+                      <div className="absolute top-3 right-3 bg-white/90 backdrop-blur text-slate-900 text-[10px] font-mono px-2 py-0.5 rounded-lg shadow">
+                        {product.huid}
+                      </div>
+                    )}
+                    {isZeroMaking && (
+                      <div className="absolute bottom-3 left-3 bg-emerald-600/95 backdrop-blur text-white text-[10px] font-bold px-2.5 py-0.5 rounded-full shadow">
+                        {isFixedPrice ? 'Fixed MRP • Zero Making' : 'Zero Making'}
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-5 flex flex-col flex-1 justify-between">
                     <div>
                       <div className="text-xs text-amber-700 font-semibold uppercase">{product.category}</div>
                       <h3 className="font-bold text-slate-900 text-base mt-1 line-clamp-1">
-                        {product.purity} {product.category} Masterpiece
+                        {product.purity} {product.category}
                       </h3>
                       <div className="text-xs text-slate-500 font-mono mt-1">
-                        Net Wt: {product.netWeight}g • SKU: {product.sku}
+                        {isFixedPrice
+                          ? `Fixed MRP${product.netWeight > 0 ? ` • ${product.netWeight}g` : ''} • SKU: ${product.sku}`
+                          : `Net Wt: ${product.netWeight}g • SKU: ${product.sku}`}
                       </div>
                     </div>
 
                     <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">
                       <div>
-                        <div className="text-[10px] text-slate-400 uppercase">Est. Price (+GST)</div>
+                        <div className="text-[10px] text-slate-400 uppercase">
+                          {isFixedPrice ? 'Fixed Price (+GST)' : 'Est. Price (+GST)'}
+                        </div>
                         <div className="text-lg font-extrabold text-amber-700 font-mono">
                           ₹{approxTotal.toLocaleString('en-IN')}
                         </div>

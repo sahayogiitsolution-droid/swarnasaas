@@ -76,17 +76,24 @@ export const generateInvoicePdf = (
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.text(item.name.slice(0, 26), 5, y);
-      doc.text(`${item.netWeight}g`, 48, y, { align: 'right' });
+      doc.text(
+        item.pricingMode === 'fixed_price' && item.netWeight <= 0 ? '1 Pc' : `${item.netWeight}g`,
+        48,
+        y,
+        { align: 'right' }
+      );
       doc.text(formatRs(item.total), 75, y, { align: 'right' });
       y += 3.8;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(6.5);
-      doc.text(
-        `Gold: ${item.netWeight}g @ ${formatRs(item.rate)}/g | MC: ${formatRs(item.makingCharge)}`,
-        5,
-        y
-      );
+      const subline =
+        item.pricingMode === 'fixed_price'
+          ? `Fixed Price / MRP (Zero Making)${item.netWeight > 0 ? ` | Wt: ${item.netWeight}g` : ''}`
+          : `Metal: ${item.netWeight}g @ ${formatRs(item.rate)}/g | ${
+              item.makingCharge === 0 ? 'Zero Making' : `MC: ${formatRs(item.makingCharge)}`
+            }`;
+      doc.text(subline, 5, y);
       y += 4.5;
     });
 
@@ -251,15 +258,18 @@ export const generateInvoicePdf = (
     // Items
     doc.setFont('helvetica', 'normal');
     invoice.items.forEach((item, idx) => {
+      const isFixed = item.pricingMode === 'fixed_price';
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.text(String(idx + 1), left + 2, y);
       doc.text(item.name, left + 10, y);
       doc.setFont('helvetica', 'normal');
       doc.text(item.purity, 102, y);
-      doc.text(`${item.netWeight}g`, 125, y, { align: 'right' });
-      doc.text(formatRs(item.rate), 148, y, { align: 'right' });
-      doc.text(formatRs(item.makingCharge), 170, y, { align: 'right' });
+      doc.text(isFixed && item.netWeight <= 0 ? '1 Pc' : `${item.netWeight}g`, 125, y, { align: 'right' });
+      doc.text(isFixed ? 'Fixed MRP' : formatRs(item.rate), 148, y, { align: 'right' });
+      doc.text(isFixed || item.makingCharge === 0 ? 'Rs. 0' : formatRs(item.makingCharge), 170, y, {
+        align: 'right'
+      });
       doc.setFont('helvetica', 'bold');
       doc.text(formatRs(item.total), right - 2, y, { align: 'right' });
       y += 4.5;
@@ -267,11 +277,14 @@ export const generateInvoicePdf = (
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
-      doc.text(
-        `SKU: ${item.sku} | Gold Value: ${formatRs(item.netWeight * item.rate)} | Stone Charges: ${formatRs(item.stoneCharges)}`,
-        left + 10,
-        y
-      );
+      const itemDetailsLine = isFixed
+        ? `SKU: ${item.sku} | Fixed Price / MRP (Zero Making)${
+            item.stoneCharges > 0 ? ` | Stone Charges: ${formatRs(item.stoneCharges)}` : ''
+          }`
+        : `SKU: ${item.sku} | Metal Value: ${formatRs(item.netWeight * item.rate)}${
+            item.makingCharge === 0 ? ' | Zero Making' : ''
+          } | Stone Charges: ${formatRs(item.stoneCharges)}`;
+      doc.text(itemDetailsLine, left + 10, y);
       doc.setTextColor(15, 23, 42);
       y += 4;
       doc.line(left, y, right, y);
@@ -374,10 +387,17 @@ export const buildWhatsAppInvoiceMessage = (
   const due = invoice.balanceDue ?? 0;
 
   const itemsText = invoice.items
-    .map(
-      (it, idx) =>
-        `${idx + 1}. *${it.name}* (${it.netWeight}g)\n   Gold: ₹${Math.round(it.netWeight * it.rate).toLocaleString('en-IN')} (@ ₹${it.rate}/g) + Making: ₹${it.makingCharge.toLocaleString('en-IN')} = *₹${it.total.toLocaleString('en-IN')}*`
-    )
+    .map((it, idx) => {
+      if (it.pricingMode === 'fixed_price') {
+        const wtTag = it.netWeight > 0 ? ` (${it.netWeight}g)` : '';
+        return `${idx + 1}. *${it.name}*${wtTag}\n   Fixed MRP (Zero Making) = *₹${it.total.toLocaleString('en-IN')}*`;
+      }
+      const mcTag =
+        it.makingCharge > 0
+          ? ` + Making: ₹${it.makingCharge.toLocaleString('en-IN')}`
+          : ' (Zero Making)';
+      return `${idx + 1}. *${it.name}* (${it.netWeight}g)\n   Metal: ₹${Math.round(it.netWeight * it.rate).toLocaleString('en-IN')} (@ ₹${it.rate}/g)${mcTag} = *₹${it.total.toLocaleString('en-IN')}*`;
+    })
     .join('\n');
 
   return [

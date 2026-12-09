@@ -73,7 +73,9 @@ export const InventoryRatesTab: React.FC = () => {
   const [grossWeight, setGrossWeight] = useState<number>(10);
   const [stoneWeight, setStoneWeight] = useState<number>(0);
   const [wastagePercent, setWastagePercent] = useState<number>(10);
-  const [makingType, setMakingType] = useState<'percent' | 'per_gram'>('per_gram');
+  const [pricingMode, setPricingMode] = useState<'weight_based' | 'fixed_price'>('weight_based');
+  const [fixedPrice, setFixedPrice] = useState<number>(0);
+  const [makingType, setMakingType] = useState<'percent' | 'per_gram' | 'none'>('per_gram');
   const [makingVal, setMakingVal] = useState<number>(600);
   const [stoneCharges, setStoneCharges] = useState<number>(0);
   const [stockQty, setStockQty] = useState<number>(3);
@@ -116,8 +118,14 @@ export const InventoryRatesTab: React.FC = () => {
     setSku(`SMJ-${Math.floor(100 + Math.random()*900)}`);
     setBarcode(`890${Math.floor(1000000 + Math.random()*9000000)}`);
     setHuid(`HUID${Math.floor(10000 + Math.random()*90000)}`);
+    setCategory(categories[0] || 'Rings');
+    setPricingMode('weight_based');
+    setFixedPrice(0);
+    setMakingType('per_gram');
+    setMakingVal(600);
     setGrossWeight(12);
     setStoneWeight(0.5);
+    setStoneCharges(0);
     setShowModal(true);
   };
 
@@ -132,6 +140,8 @@ export const InventoryRatesTab: React.FC = () => {
     setGrossWeight(p.grossWeight);
     setStoneWeight(p.stoneWeight);
     setWastagePercent(p.wastagePercent);
+    setPricingMode(p.pricingMode || 'weight_based');
+    setFixedPrice(p.fixedPrice || 0);
     setMakingType(p.makingChargeType);
     setMakingVal(p.makingChargeValue);
     setStoneCharges(p.stoneCharges);
@@ -144,23 +154,28 @@ export const InventoryRatesTab: React.FC = () => {
 
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    const netWeight = Number((grossWeight - stoneWeight).toFixed(2));
+    const netWeight = Number(Math.max(0, grossWeight - stoneWeight).toFixed(2));
+    const isFixedPrice = pricingMode === 'fixed_price';
+    const effectiveMakingType = isFixedPrice ? 'none' : makingType;
+    const effectiveMakingVal = effectiveMakingType === 'none' ? 0 : Number(makingVal);
 
     const productData = {
       tenantId: activeTenant.id,
       sku,
       barcode,
-      huid,
+      huid: huid.trim() || 'NA',
       hsn,
       category,
       purity,
-      grossWeight: Number(grossWeight),
-      stoneWeight: Number(stoneWeight),
+      grossWeight: Number(grossWeight) || 0,
+      stoneWeight: Number(stoneWeight) || 0,
       netWeight,
-      wastagePercent: Number(wastagePercent),
-      makingChargeType: makingType,
-      makingChargeValue: Number(makingVal),
-      stoneCharges: Number(stoneCharges),
+      wastagePercent: effectiveMakingType === 'none' ? 0 : Number(wastagePercent),
+      makingChargeType: effectiveMakingType,
+      makingChargeValue: effectiveMakingVal,
+      pricingMode,
+      fixedPrice: isFixedPrice ? Math.max(0, Number(fixedPrice)) : undefined,
+      stoneCharges: isFixedPrice ? 0 : Number(stoneCharges),
       stockQty: Number(stockQty),
       reorderAlert: Number(reorderAlert),
       location,
@@ -418,6 +433,30 @@ export const InventoryRatesTab: React.FC = () => {
             </div>
           ))}
         </div>
+
+        {/* One-Click Zero-Making / MRP Category Presets */}
+        {(() => {
+          const zeroMakingPresets = ['Coins & Bullion', 'Silver Gift Items', 'Fixed Price (MRP)', 'Zero Making'];
+          const missingPresets = zeroMakingPresets.filter((p) => !categories.includes(p));
+          if (missingPresets.length === 0) return null;
+          return (
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-amber-800">
+                Quick Add Zero-Making / Fixed-Price Categories:
+              </span>
+              {missingPresets.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => addCategory(activeTenant.id, preset)}
+                  className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg text-[11px] font-bold transition"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
+          );
+        })()}
       </div>
 
       {/* SKU Master & Inventory Table */}
@@ -456,7 +495,16 @@ export const InventoryRatesTab: React.FC = () => {
                 <tr key={product.id} className="hover:bg-slate-50/80 transition">
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
-                      <img src={product.imageUrl} alt="" className="w-10 h-10 rounded-xl object-cover border" />
+                      {(() => {
+                        const safeProdImg = sanitizeSafeUrl(product.imageUrl, { allowDataImage: true });
+                        return safeProdImg ? (
+                          <img src={safeProdImg} alt={product.sku} className="w-10 h-10 rounded-xl object-cover border shrink-0" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+                            <ImageIcon className="w-4 h-4" />
+                          </div>
+                        );
+                      })()}
                       <div>
                         <div className="font-bold text-slate-900">{product.sku}</div>
                         <div className="text-xs text-slate-400 font-mono">Barcode: {product.barcode}</div>
@@ -465,13 +513,30 @@ export const InventoryRatesTab: React.FC = () => {
                   </td>
                   <td className="py-4 px-6">
                     <div className="font-semibold text-slate-800">{product.category}</div>
-                    <span className="inline-block bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full mt-1">
-                      {product.purity} Gold
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                      <span className="inline-block bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                        {product.purity}
+                      </span>
+                      {product.pricingMode === 'fixed_price' ? (
+                        <span className="inline-block bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                          MRP: ₹{(product.fixedPrice || 0).toLocaleString('en-IN')}
+                        </span>
+                      ) : product.makingChargeType === 'none' || product.makingChargeValue === 0 ? (
+                        <span className="inline-block bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                          Zero Making
+                        </span>
+                      ) : null}
+                    </div>
                   </td>
                   <td className="py-4 px-6 font-mono text-xs">
-                    <div>Gross: {product.grossWeight}g</div>
-                    <div className="text-amber-700 font-bold">Net: {product.netWeight}g</div>
+                    {product.pricingMode === 'fixed_price' && product.netWeight === 0 ? (
+                      <div className="text-emerald-700 font-bold">Fixed Piece Rate</div>
+                    ) : (
+                      <>
+                        <div>Gross: {product.grossWeight}g</div>
+                        <div className="text-amber-700 font-bold">Net: {product.netWeight}g</div>
+                      </>
+                    )}
                   </td>
                   <td className="py-4 px-6 font-mono text-xs text-slate-600">
                     <div className="text-amber-600 font-bold">{product.huid}</div>
@@ -557,10 +622,12 @@ export const InventoryRatesTab: React.FC = () => {
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">6-Digit HUID *</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    HUID / Tag {pricingMode === 'fixed_price' ? '(Optional)' : '*'}
+                  </label>
                   <input 
                     type="text" 
-                    required 
+                    required={pricingMode !== 'fixed_price'} 
                     value={huid} 
                     onChange={e => setHuid(e.target.value)}
                     className="w-full px-3 py-2 border rounded-xl text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none"
@@ -589,6 +656,41 @@ export const InventoryRatesTab: React.FC = () => {
                 </div>
               </div>
 
+              {/* Pricing Mode Selector: Weight-Based vs Fixed Price (MRP) */}
+              <div className="bg-amber-50/70 border border-amber-200 p-3 rounded-2xl space-y-2">
+                <label className="block text-xs font-bold text-amber-900">
+                  Item Billing / Pricing Type
+                </label>
+                <div className="grid grid-cols-2 gap-2 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setPricingMode('weight_based')}
+                    className={`py-2 px-3 rounded-xl border transition ${
+                      pricingMode === 'weight_based'
+                        ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Weight Based (With / Without Making)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPricingMode('fixed_price');
+                      setMakingType('none');
+                      setMakingVal(0);
+                    }}
+                    className={`py-2 px-3 rounded-xl border transition ${
+                      pricingMode === 'fixed_price'
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    Fixed Price / MRP (Bina Making)
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Purity</label>
@@ -605,10 +707,13 @@ export const InventoryRatesTab: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Gross Weight (g)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Gross Weight (g) {pricingMode === 'fixed_price' ? '(Opt)' : ''}
+                  </label>
                   <input 
                     type="number" 
                     step="0.01" 
+                    min="0"
                     value={grossWeight} 
                     onChange={e => setGrossWeight(Number(e.target.value))}
                     className="w-full px-3 py-2 border rounded-xl text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none"
@@ -619,6 +724,7 @@ export const InventoryRatesTab: React.FC = () => {
                   <input 
                     type="number" 
                     step="0.01" 
+                    min="0"
                     value={stoneWeight} 
                     onChange={e => setStoneWeight(Number(e.target.value))}
                     className="w-full px-3 py-2 border rounded-xl text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none"
@@ -626,37 +732,62 @@ export const InventoryRatesTab: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Making Charge Type</label>
-                  <select
-                    value={makingType}
-                    onChange={e => setMakingType(e.target.value as any)}
-                    className="w-full px-3 py-2 border rounded-xl text-sm bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                  >
-                    <option value="per_gram">Per Gram (₹/g)</option>
-                    <option value="percent">Percentage (%)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Making Charge Value</label>
-                  <input 
-                    type="number" 
-                    value={makingVal} 
-                    onChange={e => setMakingVal(Number(e.target.value))}
-                    className="w-full px-3 py-2 border rounded-xl text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              {pricingMode === 'fixed_price' ? (
+                <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-2xl">
+                  <label className="block text-xs font-bold text-emerald-900 mb-1">
+                    Fixed Selling Price / MRP (₹ — Zero Making Charge) *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 2500"
+                    value={fixedPrice || ''}
+                    onChange={e => setFixedPrice(Number(e.target.value))}
+                    className="w-full px-3 py-2 border rounded-xl text-sm font-mono font-bold text-emerald-800 bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Stone / Diamond ₹</label>
-                  <input 
-                    type="number" 
-                    value={stoneCharges} 
-                    onChange={e => setStoneCharges(Number(e.target.value))}
-                    className="w-full px-3 py-2 border rounded-xl text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                  />
+              ) : (
+                <div className="grid grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Making Charge Type</label>
+                    <select
+                      value={makingType}
+                      onChange={e => {
+                        const next = e.target.value as 'percent' | 'per_gram' | 'none';
+                        setMakingType(next);
+                        if (next === 'none') setMakingVal(0);
+                      }}
+                      className="w-full px-3 py-2 border rounded-xl text-sm bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    >
+                      <option value="per_gram">Per Gram (₹/g)</option>
+                      <option value="percent">Percentage (%)</option>
+                      <option value="none">No Making Charge (₹0)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Making Charge Value</label>
+                    <input 
+                      type="number" 
+                      min="0"
+                      disabled={makingType === 'none'}
+                      value={makingType === 'none' ? 0 : makingVal} 
+                      onChange={e => setMakingVal(Number(e.target.value))}
+                      className="w-full px-3 py-2 border rounded-xl text-sm font-mono disabled:bg-slate-100 disabled:text-slate-400 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Stone / Diamond ₹</label>
+                    <input 
+                      type="number" 
+                      min="0"
+                      value={stoneCharges} 
+                      onChange={e => setStoneCharges(Number(e.target.value))}
+                      className="w-full px-3 py-2 border rounded-xl text-sm font-mono focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

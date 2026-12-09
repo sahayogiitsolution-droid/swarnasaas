@@ -2,8 +2,8 @@ import React from 'react';
 import { Product, BullionRates } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { translations } from '../../i18n';
-import { X, ShieldCheck, Award, MessageCircle, ShoppingBag, Tag, Scale } from 'lucide-react';
-import { sanitizeDigits } from '../../utils/securityGuard';
+import { X, ShieldCheck, Award, MessageCircle, ShoppingBag, Tag, Scale, Sparkles } from 'lucide-react';
+import { sanitizeDigits, sanitizeSafeUrl } from '../../utils/securityGuard';
 
 interface Props {
   product: Product;
@@ -23,17 +23,23 @@ export const ProductZoomLightbox: React.FC<Props> = ({ product, rates, onClose, 
   else if (product.purity === '9KT') ratePerGram = rates.gold9kt;
   else if (product.purity === 'Silver 999') ratePerGram = rates.silver999;
 
-  const goldValue = product.netWeight * ratePerGram;
-  const makingCharges = product.makingChargeType === 'percent' 
-    ? (goldValue * product.makingChargeValue) / 100 
+  const isFixedPrice = product.pricingMode === 'fixed_price';
+  const isZeroMaking = isFixedPrice || product.makingChargeType === 'none';
+
+  const goldValue = isFixedPrice ? 0 : product.netWeight * ratePerGram;
+  const fixedBasePrice = isFixedPrice ? product.fixedPrice || 0 : 0;
+  const makingCharges = isZeroMaking
+    ? 0
+    : product.makingChargeType === 'percent'
+    ? (goldValue * product.makingChargeValue) / 100
     : product.netWeight * product.makingChargeValue;
   const stoneCharges = product.stoneCharges;
-  const subtotal = goldValue + makingCharges + stoneCharges;
+  const subtotal = (isFixedPrice ? fixedBasePrice : goldValue + makingCharges) + stoneCharges;
   const gst = subtotal * 0.03;
   const grandTotal = Math.round(subtotal + gst);
 
   const whatsappMessage = encodeURIComponent(
-    `Hello *${activeTenant.name}*,\nI am interested in this item:\n\n*${product.category}:* ${product.sku}\n*Purity:* ${product.purity}\n*Net Wt:* ${product.netWeight}g\n*HUID:* ${product.huid}\n*Live Price:* ₹${grandTotal.toLocaleString('en-IN')}\n\nPlease share availability and booking details.`
+    `Hello *${activeTenant.name}*,\nI am interested in this item:\n\n*${product.category}:* ${product.sku}\n*Purity:* ${product.purity}\n${product.netWeight > 0 ? `*Net Wt:* ${product.netWeight}g\n` : ''}${isFixedPrice ? `*Pricing:* Fixed MRP (Zero Making)\n` : isZeroMaking ? `*Making:* Zero Making Charge\n` : ''}${product.huid ? `*HUID:* ${product.huid}\n` : ''}*Live Price:* ₹${grandTotal.toLocaleString('en-IN')}\n\nPlease share availability and booking details.`
   );
 
   return (
@@ -52,11 +58,20 @@ export const ProductZoomLightbox: React.FC<Props> = ({ product, rates, onClose, 
           
           {/* High-res Image */}
           <div className="relative bg-slate-100 flex items-center justify-center p-6 min-h-[350px]">
-            <img 
-              src={product.imageUrl} 
-              alt={product.sku}
-              className="w-full h-full max-h-[450px] object-cover rounded-2xl shadow-md"
-            />
+            {(() => {
+              const safeImg = sanitizeSafeUrl(product.imageUrl, { allowDataImage: true });
+              return safeImg ? (
+                <img 
+                  src={safeImg} 
+                  alt={product.sku}
+                  className="w-full h-full max-h-[450px] object-cover rounded-2xl shadow-md"
+                />
+              ) : (
+                <div className="w-full h-72 rounded-2xl bg-gradient-to-br from-amber-50 to-slate-100 flex items-center justify-center text-amber-500 shadow-inner">
+                  <Sparkles className="w-16 h-16 opacity-60" />
+                </div>
+              );
+            })()}
             <div className="absolute bottom-6 left-6 bg-slate-900/80 backdrop-blur text-amber-300 px-3 py-1.5 rounded-xl text-xs font-mono flex items-center gap-1.5">
               <Award className="w-4 h-4 text-amber-400" />
               <span>BIS 916 Hallmark • HUID: {product.huid}</span>
@@ -71,28 +86,32 @@ export const ProductZoomLightbox: React.FC<Props> = ({ product, rates, onClose, 
                   {product.category}
                 </span>
                 <span className="bg-slate-100 text-slate-700 text-xs font-mono px-2.5 py-1 rounded-full">
-                  {product.purity} Gold
+                  {product.purity === 'Silver 999' ? 'Silver 999' : `${product.purity} Gold`}
                 </span>
                 <span className="text-slate-400 text-xs font-mono">SKU: {product.sku}</span>
               </div>
 
               <h2 className="text-2xl font-bold text-slate-900 mb-4">
-                {product.purity} {product.category} Masterpiece
+                {product.purity} {product.category}
               </h2>
 
               {/* Weight Breakdown */}
               <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl mb-4 border border-slate-200/60 text-center">
                 <div>
                   <div className="text-[10px] text-slate-500 uppercase">Gross Wt</div>
-                  <div className="font-bold text-slate-900 text-sm">{product.grossWeight}g</div>
+                  <div className="font-bold text-slate-900 text-sm">
+                    {product.grossWeight > 0 ? `${product.grossWeight}g` : 'Fixed / Pc'}
+                  </div>
                 </div>
                 <div>
                   <div className="text-[10px] text-slate-500 uppercase">Stone Wt</div>
                   <div className="font-bold text-slate-900 text-sm">{product.stoneWeight}g</div>
                 </div>
                 <div>
-                  <div className="text-[10px] text-slate-500 uppercase">Net Gold Wt</div>
-                  <div className="font-bold text-amber-700 text-sm">{product.netWeight}g</div>
+                  <div className="text-[10px] text-slate-500 uppercase">Net Wt</div>
+                  <div className="font-bold text-amber-700 text-sm">
+                    {product.netWeight > 0 ? `${product.netWeight}g` : 'Fixed MRP'}
+                  </div>
                 </div>
               </div>
 
@@ -102,14 +121,33 @@ export const ProductZoomLightbox: React.FC<Props> = ({ product, rates, onClose, 
                   <Tag className="w-3.5 h-3.5 text-amber-600" /> Transparent Price Breakup
                 </h3>
                 <div className="bg-amber-50/50 p-4 rounded-2xl border border-amber-600/20 space-y-2 text-sm">
-                  <div className="flex justify-between text-slate-700">
-                    <span>Gold Value ({product.netWeight}g @ ₹{ratePerGram}/g):</span>
-                    <span className="font-mono font-semibold">₹{Math.round(goldValue).toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-700">
-                    <span>Making Charges ({product.makingChargeType === 'percent' ? `${product.makingChargeValue}%` : `₹${product.makingChargeValue}/g`}):</span>
-                    <span className="font-mono font-semibold">₹{Math.round(makingCharges).toLocaleString('en-IN')}</span>
-                  </div>
+                  {isFixedPrice ? (
+                    <div className="flex justify-between text-slate-700">
+                      <span>Fixed Price / MRP (Zero Making):</span>
+                      <span className="font-mono font-semibold">₹{Math.round(fixedBasePrice).toLocaleString('en-IN')}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-slate-700">
+                        <span>{product.purity === 'Silver 999' ? 'Silver' : 'Gold'} Value ({product.netWeight}g @ ₹{ratePerGram}/g):</span>
+                        <span className="font-mono font-semibold">₹{Math.round(goldValue).toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-700">
+                        <span>
+                          Making Charges (
+                          {product.makingChargeType === 'none'
+                            ? 'Zero Making'
+                            : product.makingChargeType === 'percent'
+                            ? `${product.makingChargeValue}%`
+                            : `₹${product.makingChargeValue}/g`}
+                          ):
+                        </span>
+                        <span className={`font-mono font-semibold ${isZeroMaking ? 'text-emerald-700' : ''}`}>
+                          ₹{Math.round(makingCharges).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   {stoneCharges > 0 && (
                     <div className="flex justify-between text-slate-700">
                       <span>Stone / Diamond Charges:</span>

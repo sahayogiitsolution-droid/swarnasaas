@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useStore } from '../../context/StoreContext';
 import { translations } from '../../i18n';
 import { X, Trash2, ShoppingBag, Calendar, CheckCircle2 } from 'lucide-react';
+import { sanitizeSafeUrl } from '../../utils/securityGuard';
 
 interface BagItem {
   product: any;
@@ -86,10 +87,24 @@ export const CustomerBagModal: React.FC<Props> = ({ bagItems, onClose, onRemove,
                 {bagItems.map(item => (
                   <div key={item.product.id} className="flex items-center justify-between bg-slate-50 p-3 rounded-2xl border border-slate-200">
                     <div className="flex items-center gap-3">
-                      <img src={item.product.imageUrl} alt="" className="w-12 h-12 rounded-xl object-cover" />
+                      {(() => {
+                        const safeImg = sanitizeSafeUrl(item.product.imageUrl, { allowDataImage: true });
+                        return safeImg ? (
+                          <img src={safeImg} alt={item.product.sku} className="w-12 h-12 rounded-xl object-cover shrink-0" />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                            <ShoppingBag className="w-5 h-5" />
+                          </div>
+                        );
+                      })()}
                       <div>
                         <div className="font-bold text-slate-900 text-sm">{item.product.purity} {item.product.category}</div>
-                        <div className="text-xs text-slate-500 font-mono">SKU: {item.product.sku} • {item.product.netWeight}g</div>
+                        <div className="text-xs text-slate-500 font-mono">
+                          SKU: {item.product.sku}
+                          {item.product.pricingMode === 'fixed_price'
+                            ? ` • Fixed MRP ₹${(item.product.fixedPrice || 0).toLocaleString('en-IN')}${item.product.netWeight > 0 ? ` • ${item.product.netWeight}g` : ''}`
+                            : ` • ${item.product.netWeight}g${item.product.makingChargeType === 'none' ? ' • Zero Making' : ''}`}
+                        </div>
                       </div>
                     </div>
                     <button 

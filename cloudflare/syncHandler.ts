@@ -23,10 +23,17 @@ let tenantSchemaVerified = false;
 
 const ensureTenantSchema = async (db: D1Database): Promise<void> => {
   if (tenantSchemaVerified) return;
-  try {
-    await db.prepare('ALTER TABLE tenants ADD COLUMN banner_image TEXT').run();
-  } catch {
-    // Column already exists or table will be created separately
+  const alterQueries = [
+    'ALTER TABLE tenants ADD COLUMN banner_image TEXT',
+    'ALTER TABLE products ADD COLUMN pricing_mode TEXT',
+    'ALTER TABLE products ADD COLUMN fixed_price REAL',
+  ];
+  for (const sql of alterQueries) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // Column already exists or table will be created separately
+    }
   }
   tenantSchemaVerified = true;
 };
@@ -92,13 +99,16 @@ const buildUpsertStatements = (db: D1Database, data: any): D1PreparedStatement[]
     statements.push(
       db
         .prepare(
-          `INSERT OR REPLACE INTO products (id, tenant_id, sku, barcode, huid, hsn, category, purity, gross_weight, stone_weight, net_weight, wastage_percent, making_charge_type, making_charge_value, stone_charges, stock_qty, reorder_alert, location, image_url)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT OR REPLACE INTO products (id, tenant_id, sku, barcode, huid, hsn, category, purity, gross_weight, stone_weight, net_weight, wastage_percent, making_charge_type, making_charge_value, pricing_mode, fixed_price, stone_charges, stock_qty, reorder_alert, location, image_url)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           p.id, p.tenantId, p.sku, p.barcode, p.huid, p.hsn, p.category, p.purity,
           p.grossWeight, p.stoneWeight, p.netWeight, p.wastagePercent,
-          p.makingChargeType, p.makingChargeValue, p.stoneCharges,
+          p.makingChargeType, p.makingChargeValue,
+          p.pricingMode || 'weight_based',
+          p.fixedPrice !== undefined && p.fixedPrice !== null ? Number(p.fixedPrice) : null,
+          p.stoneCharges,
           p.stockQty, p.reorderAlert, p.location, p.imageUrl
         )
     );
@@ -402,6 +412,8 @@ export const handleSyncGet = async (
         wastagePercent: r.wastage_percent,
         makingChargeType: r.making_charge_type,
         makingChargeValue: r.making_charge_value,
+        pricingMode: r.pricing_mode === 'fixed_price' ? 'fixed_price' : 'weight_based',
+        fixedPrice: r.fixed_price !== null && r.fixed_price !== undefined ? Number(r.fixed_price) : undefined,
         stoneCharges: r.stone_charges,
         stockQty: r.stock_qty,
         reorderAlert: r.reorder_alert,
